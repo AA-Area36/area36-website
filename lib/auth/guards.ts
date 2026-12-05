@@ -38,6 +38,14 @@ export async function requireCorrectionsReadSession(): Promise<A36Session | null
   return null
 }
 
+export async function requireTreatmentSession(permission: "view" | "edit" | "match" | "export" | "delete"): Promise<A36Session | null> {
+  const session = await getSession()
+  if (!session) return null
+  if (await isEffectivelyAreaAdmin(session)) return session
+  if (await hasPermission(session, `treatment:${permission}`)) return session
+  return null
+}
+
 export async function requireCorrectionsWriteSession(): Promise<A36Session | null> {
   const session = await getSession()
   if (!session) return null

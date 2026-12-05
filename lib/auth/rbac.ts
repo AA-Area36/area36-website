@@ -39,8 +39,12 @@ const SEED_ASSIGNMENTS: Record<string, SeedAssignment> = {
       "corrections:delete",
     ],
   },
-  "treatment@area36.org": { roleKey: "chair", additionalPermissions: [] },
-  "ttcc@area36.org": { roleKey: "chair", additionalPermissions: [] },
+  "treatment@area36.org": { roleKey: "chair", additionalPermissions: ["treatment:view"] },
+  "alttreatment@area36.org": { roleKey: "chair", additionalPermissions: ["treatment:view"] },
+  "ttcc@area36.org": {
+    roleKey: "chair",
+    additionalPermissions: ["treatment:view", "treatment:export", "treatment:edit", "treatment:match", "treatment:delete"],
+  },
 }
 
 function normalizeEmail(email: string | null | undefined): string {

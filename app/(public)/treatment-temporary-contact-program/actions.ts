@@ -11,10 +11,21 @@ import {
   type VolunteerFormData,
 } from "@/lib/schemas/treatment-tcp"
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit"
+import { saveTreatmentNewcomer, saveTreatmentVolunteer } from "@/lib/treatment/submissions"
 
 const TREATMENT_RECIPIENTS = ["ttcc@area36.org", "treatment@area36.org"] as const
-const DELIVERY_ERROR =
-  "We could not deliver your request. Please try again or contact ttcc@area36.org directly."
+const SAVED_MESSAGE = "Your sign up has been saved. The Treatment TCP Coordinator will contact you shortly."
+const NOTIFICATION_ERROR = "Your sign up has been saved, but we could not notify the coordinator. Please contact ttcc@area36.org; you do not need to submit again."
+
+async function notifyTreatment(message: Omit<Parameters<typeof sendEmail>[1], "to">): Promise<boolean> {
+  try {
+    const { env } = await getCloudflareContext({ async: true })
+    if (env.TREATMENT_NOTIFICATIONS_ENABLED === "0" || process.env.TREATMENT_NOTIFICATIONS_ENABLED === "0") return false
+    return await deliverTreatmentMessage(getGmailCredentials(env), message)
+  } catch {
+    return false
+  }
+}
 
 async function deliverTreatmentMessage(
   credentials: ReturnType<typeof getGmailCredentials>,
@@ -62,8 +73,8 @@ export async function submitNewcomerForm(data: NewcomerFormData) {
   }
 
   try {
-    const { env } = await getCloudflareContext({ async: true })
-    const credentials = getGmailCredentials(env)
+    const created = await saveTreatmentNewcomer(result.data)
+    if (!created) return { success: true, outcome: "duplicate", message: "If a sign up already exists, its details have been kept. Contact ttcc@area36.org to request changes." }
 
     const body = `New Treatment TCP Newcomer Sign Up
 
@@ -86,17 +97,14 @@ Facility Address: ${result.data.treatmentFacilityAddress}
 ---
 This form was submitted via the Area 36 website Treatment Temporary Contact Program page.`
 
-    const delivered = await deliverTreatmentMessage(credentials, {
+    const delivered = await notifyTreatment({
       subject: "[Treatment TCP] New Newcomer Sign Up Request",
       body,
     })
-    if (!delivered) {
-      return { success: false, error: DELIVERY_ERROR }
-    }
-
-    return { success: true, message: "Your request has been submitted. The Treatment TCP Coordinator will contact you shortly." }
-  } catch (error) {
-    console.error("Newcomer form submission error:", error)
+    return { success: true, outcome: delivered ? "saved" : "saved-without-notification", message: delivered ? SAVED_MESSAGE : NOTIFICATION_ERROR }
+  } catch {
+    // Database errors can include submitted personal information in SQL parameters.
+    console.error("Treatment TCP newcomer sign up could not be saved.")
     return { success: false, error: "An error occurred. Please try again or contact ttcc@area36.org directly." }
   }
 }
@@ -123,8 +131,8 @@ export async function submitVolunteerForm(data: VolunteerFormData) {
   }
 
   try {
-    const { env } = await getCloudflareContext({ async: true })
-    const credentials = getGmailCredentials(env)
+    const created = await saveTreatmentVolunteer(result.data)
+    if (!created) return { success: true, outcome: "duplicate", message: "If a sign up already exists, its details have been kept. Contact ttcc@area36.org to request changes." }
 
     const body = `New Treatment TCP Volunteer Sign Up
 
@@ -147,18 +155,14 @@ Sobriety Date: ${result.data.sobrietyDate}
 ---
 This form was submitted via the Area 36 website Treatment Temporary Contact Program page.`
 
-    const delivered = await deliverTreatmentMessage(credentials, {
+    const delivered = await notifyTreatment({
       subject: "[Treatment TCP] New Volunteer Sign Up",
       body,
       replyTo: result.data.email,
     })
-    if (!delivered) {
-      return { success: false, error: DELIVERY_ERROR }
-    }
-
-    return { success: true, message: "Your volunteer sign up has been submitted. The Treatment TCP Coordinator will contact you shortly." }
-  } catch (error) {
-    console.error("Volunteer form submission error:", error)
+    return { success: true, outcome: delivered ? "saved" : "saved-without-notification", message: delivered ? SAVED_MESSAGE : NOTIFICATION_ERROR }
+  } catch {
+    console.error("Treatment TCP volunteer sign up could not be saved.")
     return { success: false, error: "An error occurred. Please try again or contact ttcc@area36.org directly." }
   }
 }

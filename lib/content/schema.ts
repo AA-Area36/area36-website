@@ -1344,6 +1344,8 @@ const pagesDefaultsEn = {
         recaptchaNotLoadedError: "reCAPTCHA not loaded. Please refresh and try again.",
         genericError: "An error occurred",
         genericRetryError: "An error occurred. Please try again.",
+        duplicate: "If a sign up already exists, its details have been kept. Contact ttcc@area36.org to request changes.",
+        "saved-without-notification": "Your sign up has been saved, but we could not notify the coordinator. Please contact ttcc@area36.org; you do not need to submit again.",
       },
     },
     sections: {

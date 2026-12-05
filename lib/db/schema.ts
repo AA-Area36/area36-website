@@ -637,3 +637,100 @@ export const correctionsMatches = sqliteTable("corrections_matches", {
 
 export type CorrectionsMatch = typeof correctionsMatches.$inferSelect
 export type NewCorrectionsMatch = typeof correctionsMatches.$inferInsert
+
+export type TreatmentLegacyData = {
+  sourceId: string
+  sourcePage: string
+  sourceSha256?: string
+  fields: Record<string, string | boolean> | null
+  warnings?: string[]
+  listSummary?: string[]
+}
+
+// Treatment TCP is kept separate from Corrections, including its access rules.
+export const treatmentContacts = sqliteTable("treatment_contacts", {
+  id: text("id").primaryKey(),
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  phone: text("phone").notNull(),
+  email: text("email").notNull(),
+  emailNormalized: text("email_normalized").notNull(),
+  submissionKey: text("submission_key").unique(),
+  age: integer("age"),
+  gender: text("gender").notNull(),
+  city: text("city").notNull(),
+  zipCode: text("zip_code").notNull(),
+  homeGroup: text("home_group").notNull(),
+  homeGroupCity: text("home_group_city").notNull(),
+  sobrietyDate: text("sobriety_date").notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  notes: text("notes"),
+  legacySourceId: text("legacy_source_id").unique(),
+  legacyData: text("legacy_data", { mode: "json" }).$type<TreatmentLegacyData>(),
+  sourceIncomplete: integer("source_incomplete", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").notNull().default(sql`(datetime('now'))`),
+})
+
+export const treatmentRecipientStatuses = ["unmatched", "pending", "completed"] as const
+export type TreatmentRecipientStatus = (typeof treatmentRecipientStatuses)[number]
+
+export const treatmentRecipients = sqliteTable("treatment_recipients", {
+  id: text("id").primaryKey(),
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  phone: text("phone").notNull(),
+  age: integer("age"),
+  gender: text("gender").notNull(),
+  dischargeDate: text("discharge_date").notNull(),
+  city: text("city").notNull(),
+  zipCode: text("zip_code").notNull(),
+  treatmentFacility: text("treatment_facility").notNull(),
+  treatmentFacilityPhone: text("treatment_facility_phone").notNull(),
+  treatmentFacilityAddress: text("treatment_facility_address").notNull(),
+  submissionKey: text("submission_key").unique(),
+  status: text("status", { enum: treatmentRecipientStatuses }).notNull().default("unmatched"),
+  notes: text("notes"),
+  legacySourceId: text("legacy_source_id").unique(),
+  legacyData: text("legacy_data", { mode: "json" }).$type<TreatmentLegacyData>(),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").notNull().default(sql`(datetime('now'))`),
+})
+
+export const treatmentMatches = sqliteTable("treatment_matches", {
+  id: text("id").primaryKey(),
+  recipientId: text("recipient_id").notNull().references(() => treatmentRecipients.id, { onDelete: "cascade" }),
+  contactId: text("contact_id").notNull().references(() => treatmentContacts.id, { onDelete: "cascade" }),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  matchedByUserId: text("matched_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  matchedAt: text("matched_at").notNull().default(sql`(datetime('now'))`),
+  completedAt: text("completed_at"),
+})
+
+export type TreatmentContact = typeof treatmentContacts.$inferSelect
+export type TreatmentRecipient = typeof treatmentRecipients.$inferSelect
+export type TreatmentMatch = typeof treatmentMatches.$inferSelect
+
+export const treatmentFacilities = sqliteTable("treatment_facilities", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  code: text("code").notNull(),
+  address: text("address").notNull(),
+  city: text("city").notNull(),
+  state: text("state").notNull(),
+  zipCode: text("zip_code").notNull(),
+  legacySourceId: text("legacy_source_id").notNull().unique(),
+  legacyData: text("legacy_data", { mode: "json" }).$type<TreatmentLegacyData>().notNull(),
+})
+
+// Historical reports have no reliable person/request IDs. Preserve every row.
+export const treatmentLegacyReportRows = sqliteTable("treatment_legacy_report_rows", {
+  id: text("id").primaryKey(),
+  status: text("status", { enum: treatmentRecipientStatuses }).notNull(),
+  sourceRow: integer("source_row").notNull(),
+  columns: text("columns_json", { mode: "json" }).$type<string[]>().notNull(),
+  cells: text("cells_json", { mode: "json" }).$type<string[]>().notNull(),
+})
+
+export type TreatmentFacility = typeof treatmentFacilities.$inferSelect
+export type TreatmentLegacyReportRow = typeof treatmentLegacyReportRows.$inferSelect

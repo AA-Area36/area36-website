@@ -12,6 +12,7 @@ import {
   Languages,
   Map,
   Building2,
+  Stethoscope,
   ShieldCheck,
   Vote,
   MoreHorizontal,
@@ -75,6 +76,7 @@ const secondaryLinks = [
   { href: "/admin/quorum", label: "Quorum", icon: Vote, requiredPermission: "quorum:view" },
   { href: "/admin/elections", label: "Elections", icon: Vote, requiredPermission: "elections:read" },
   { href: "/admin/corrections", label: "Corrections", icon: Building2, requiredPermission: "corrections:view" },
+  { href: "/admin/treatment", label: "Treatment", icon: Stethoscope, requiredPermission: "treatment:view" },
   { href: "/admin/roles", label: "Role Management", icon: ShieldCheck, requiredPermission: "access:read" },
 ] as const satisfies readonly NavLink[]
 

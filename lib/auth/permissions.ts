@@ -21,6 +21,11 @@ export const ADMIN_PERMISSIONS = [
   "corrections:edit",
   "corrections:match",
   "corrections:delete",
+  "treatment:view",
+  "treatment:export",
+  "treatment:edit",
+  "treatment:match",
+  "treatment:delete",
   "access:read",
   "access:write",
 ] as const

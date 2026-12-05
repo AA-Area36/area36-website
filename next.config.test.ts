@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+// Header tests do not start the development database/Worker runtime.
+vi.mock("@opennextjs/cloudflare", () => ({ initOpenNextCloudflareForDev: vi.fn() }))
 import { unstable_getResponseFromNextConfig } from "next/experimental/testing/server"
 import nextConfig from "./next.config"
 

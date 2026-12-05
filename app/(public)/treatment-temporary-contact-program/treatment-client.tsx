@@ -47,7 +47,7 @@ function errorAttributes(id: string, error: unknown) {
 }
 
 function NewcomerForm({ t }: { t: (path: string, fallback?: string) => string }) {
-  const [submitted, setSubmitted] = useState(false)
+  const [submitted, setSubmitted] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const { executeRecaptcha } = useGoogleReCaptcha()
@@ -91,7 +91,10 @@ function NewcomerForm({ t }: { t: (path: string, fallback?: string) => string })
           const result = await submitNewcomerForm({ ...data, recaptchaToken: token })
 
           if (result.success) {
-            setSubmitted(true)
+            setSubmitted(t(
+              result.outcome === "saved" ? "forms.newcomer.successBody" : `forms.common.${result.outcome}`,
+              result.message ?? "Your sign up has been saved.",
+            ))
           } else {
             setSubmitError(result.error ?? t("forms.common.genericError", "An error occurred"))
           }
@@ -114,16 +117,13 @@ function NewcomerForm({ t }: { t: (path: string, fallback?: string) => string })
           {t("forms.newcomer.successTitle", "Request Submitted!")}
         </h3>
         <p className="mt-2 text-muted-foreground">
-          {t(
-            "forms.newcomer.successBody",
-            "Thank you for your request. The Treatment TCP Coordinator will contact you shortly.",
-          )}
+          {submitted}
         </p>
         <Button
           variant="outline"
           className="mt-6 bg-transparent"
           onClick={() => {
-            setSubmitted(false)
+            setSubmitted(null)
             reset()
           }}
         >
@@ -258,7 +258,7 @@ function NewcomerForm({ t }: { t: (path: string, fallback?: string) => string })
 }
 
 function VolunteerForm({ t }: { t: (path: string, fallback?: string) => string }) {
-  const [submitted, setSubmitted] = useState(false)
+  const [submitted, setSubmitted] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const { executeRecaptcha } = useGoogleReCaptcha()
@@ -302,7 +302,10 @@ function VolunteerForm({ t }: { t: (path: string, fallback?: string) => string }
           const result = await submitVolunteerForm({ ...data, recaptchaToken: token })
 
           if (result.success) {
-            setSubmitted(true)
+            setSubmitted(t(
+              result.outcome === "saved" ? "forms.volunteer.successBody" : `forms.common.${result.outcome}`,
+              result.message ?? "Your sign up has been saved.",
+            ))
           } else {
             setSubmitError(result.error ?? t("forms.common.genericError", "An error occurred"))
           }
@@ -325,16 +328,13 @@ function VolunteerForm({ t }: { t: (path: string, fallback?: string) => string }
           {t("forms.volunteer.successTitle", "Thank You for Volunteering!")}
         </h3>
         <p className="mt-2 text-muted-foreground">
-          {t(
-            "forms.volunteer.successBody",
-            "Your sign up has been received. The Treatment TCP Coordinator will contact you shortly.",
-          )}
+          {submitted}
         </p>
         <Button
           variant="outline"
           className="mt-6 bg-transparent"
           onClick={() => {
-            setSubmitted(false)
+            setSubmitted(null)
             reset()
           }}
         >

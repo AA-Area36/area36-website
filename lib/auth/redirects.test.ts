@@ -6,6 +6,7 @@ describe("isAllowedRedirectHost", () => {
     "area36.org",
     "www.area36.org",
     "AREA36.ORG",
+    "staging.area36.org",
     "d1.area36.org",
     "d9.area36.org",
     "d11.area36.org",
@@ -20,6 +21,7 @@ describe("isAllowedRedirectHost", () => {
     "d28.area36.org",
     "d1.area36.org.evil.example",
     "area36.org.evil.example",
+    "staging.area36.org.evil.example",
     "evil.example",
     "localhost",
   ])("rejects an unowned or unavailable host: %s", (hostname) => {

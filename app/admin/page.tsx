@@ -49,6 +49,11 @@ function buildFeatureAccessRows(permissions: Set<AppPermission>) {
       read: permissions.has("corrections:view"),
       write: hasAny(permissions, ["corrections:edit", "corrections:match", "corrections:delete"]),
     },
+    {
+      feature: "Treatment",
+      read: permissions.has("treatment:view"),
+      write: hasAny(permissions, ["treatment:edit", "treatment:match", "treatment:delete"]),
+    },
     { feature: "Role Management", read: permissions.has("access:read"), write: permissions.has("access:write") },
   ]
 }
@@ -75,7 +80,7 @@ function AccessIndicator({
 
 function getSimulatedAppRoleName(viewAsKey: string): string {
   if (viewAsKey === "area-admin") return "Admin (View as)"
-  if (viewAsKey === "chair") return "Chair (View as)"
+  if (["chair", "treatment-coordinator", "treatment-chair"].includes(viewAsKey)) return "Chair (View as)"
   if (viewAsKey === "officer") return "Officer (View as)"
   return "None (View as)"
 }

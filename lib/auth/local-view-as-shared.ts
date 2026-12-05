@@ -3,7 +3,7 @@ import { ADMIN_PERMISSIONS, type AppPermission } from "@/lib/auth/permissions"
 export const LOCAL_VIEW_AS_COOKIE = "a36_local_view_as"
 export const LOCAL_VIEW_AS_DEFAULT = "area-admin"
 
-const LOCAL_VIEW_AS_KEYS = ["area-admin", "chair", "officer", "no-access"] as const
+const LOCAL_VIEW_AS_KEYS = ["area-admin", "chair", "officer", "treatment-coordinator", "treatment-chair", "no-access"] as const
 
 export type LocalViewAsKey = (typeof LOCAL_VIEW_AS_KEYS)[number]
 
@@ -38,6 +38,18 @@ export const LOCAL_VIEW_AS_PRESETS: Record<LocalViewAsKey, LocalViewAsPreset> = 
     description: "No admin permissions",
     isAreaAdmin: false,
     permissions: [],
+  },
+  "treatment-coordinator": {
+    label: "Treatment TCP Coordinator",
+    description: "View, export, edit, match, and delete in Treatment",
+    isAreaAdmin: false,
+    permissions: ["treatment:view", "treatment:export", "treatment:edit", "treatment:match", "treatment:delete"],
+  },
+  "treatment-chair": {
+    label: "Treatment Chair",
+    description: "Read-only Treatment access",
+    isAreaAdmin: false,
+    permissions: ["treatment:view"],
   },
 }
 

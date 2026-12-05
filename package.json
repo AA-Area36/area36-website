@@ -16,6 +16,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "deploy": "pnpm run deploy:production",
     "deploy:production": "opennextjs-cloudflare build && pnpm db:migrate:remote && wrangler deploy",
+    "db:migrate:staging": "wrangler d1 migrations apply DB --env staging --remote",
+    "deploy:staging": "opennextjs-cloudflare build --env staging && pnpm db:migrate:staging && wrangler deploy --env staging",
     "deploy:uptime": "wrangler deploy -c workers/uptime/wrangler.jsonc",
     "deploy:monthly-report": "wrangler deploy -c workers/monthly-report/wrangler.jsonc"
   },

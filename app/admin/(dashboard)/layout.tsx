@@ -34,6 +34,10 @@ export default async function DashboardLayout({
     redirect("/admin/login")
   }
   if (!session.user.isAreaAdmin) {
+    if (await hasPermission(session, "treatment:view")) {
+      log.tracker.finish(307)
+      redirect("/admin/treatment")
+    }
     const canViewCorrections = await hasPermission(session, "corrections:view")
     if (canViewCorrections) {
       log.info("Redirecting non-Area admin user to Corrections")

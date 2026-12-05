@@ -21,6 +21,7 @@ declare global {
       GOOGLE_ADMIN_IMPERSONATE_EMAIL?: string
       PUBLIC_HTML_CACHE_ENABLED?: string
       PUBLIC_HTML_CACHE_HOSTS?: string
+      TREATMENT_NOTIFICATIONS_ENABLED?: string
     }
   }
 
@@ -33,6 +34,7 @@ declare global {
 
   // Cloudflare environment bindings
   interface CloudflareEnv {
+    APP_ENV?: string
     DB: D1Database
     ASSETS: Fetcher
     DRIVE_IMAGES: R2Bucket
@@ -63,6 +65,7 @@ declare global {
     GOOGLE_ADMIN_IMPERSONATE_EMAIL?: string
     PUBLIC_HTML_CACHE_ENABLED?: string
     PUBLIC_HTML_CACHE_HOSTS?: string
+    TREATMENT_NOTIFICATIONS_ENABLED?: string
   }
 }
 

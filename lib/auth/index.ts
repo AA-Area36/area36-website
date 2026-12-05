@@ -8,6 +8,7 @@ import { createLocalAdminBypassSession, isLocalAdminBypassEnabled } from "./dev-
 import { hasAssignedAccessForEmail, isSeedEmailAllowed } from "./rbac"
 import { isAllowedRedirectHost } from "./redirects"
 import { GOOGLE_DRIVE_FILE_SCOPE } from "@/lib/google/user-drive-auth"
+import { authCookieOverrides } from "./cookies"
 
 const ALLOWED_DOMAIN = "@area36.org"
 const ADMIN_GROUP_EMAIL = "area36-internal@area36.org"
@@ -111,25 +112,9 @@ async function isAllowedSignInEmail(email: string | null | undefined, env: Cloud
   return false
 }
 
-function cookieDomainForProd(): string | undefined {
-  return process.env.NODE_ENV === "production" ? ".area36.org" : undefined
-}
-
-function authCookieOverrides() {
-  const domain = cookieDomainForProd()
-  if (!domain) return undefined
-
-  // Keep session shared across Area 36 subdomains, but leave OAuth transient
-  // cookies at host scope so browser security prefixes (__Host-*) remain valid.
-  return {
-    sessionToken: { options: { domain } },
-    callbackUrl: { options: { domain } },
-  }
-}
-
 const nextAuth = NextAuth(async () => {
   const { env } = await getCloudflareContext({ async: true })
-  const cookieOverrides = authCookieOverrides()
+  const cookieOverrides = authCookieOverrides(env.APP_ENV, process.env.NODE_ENV === "production")
 
   return {
     adapter: D1Adapter(env.DB),

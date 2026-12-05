@@ -1,6 +1,6 @@
 export function isAllowedRedirectHost(hostname: string): boolean {
   const normalized = hostname.toLowerCase()
-  if (normalized === "area36.org" || normalized === "www.area36.org") {
+  if (normalized === "area36.org" || normalized === "www.area36.org" || normalized === "staging.area36.org") {
     return true
   }
 
