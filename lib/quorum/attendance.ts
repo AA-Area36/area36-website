@@ -1,6 +1,6 @@
-import { normalizeSeatFragment } from "./classification"
+import { classifyQuorumRows, normalizeSeatFragment } from "./classification"
 import { QUORUM_AREA_OFFICES } from "./constants"
-import type { ClassifiedQuorumRow, QuorumAdminRow, QuorumAttendanceBreakdown, QuorumAttendanceCounts, QuorumRosterRow } from "./types"
+import type { ClassifiedQuorumRow, QuorumAdminRow, QuorumAttendanceBreakdown, QuorumAttendanceCounts, QuorumCheckInSummary, QuorumRosterRow } from "./types"
 
 function emptyCounts(): QuorumAttendanceCounts {
   return { voting: 0, nonVoting: 0, total: 0 }
@@ -52,5 +52,24 @@ export function toQuorumRosterRow(row: ClassifiedQuorumRow<QuorumAdminRow>): Quo
     conflict: row.conflict,
     hasVotingSeat: !!row.seatKey,
     hasVotingOverride: !!row.adminVotingOverride,
+  }
+}
+
+export function summarizeQuorumCheckIn(
+  rows: QuorumAdminRow[],
+  submissionId: string,
+  eventOpen: boolean,
+): QuorumCheckInSummary | null {
+  const row = classifyQuorumRows(rows).rows.find((candidate) => candidate.submissionId === submissionId)
+  if (!row) return null
+
+  return {
+    name: row.name,
+    district: row.district,
+    servicePosition: row.servicePosition,
+    positionDetail: row.positionDetail,
+    representation: row.isAlternate ? "alternate" : "primary",
+    votingStatus: row.counted ? row.effectiveClassification : "excluded",
+    canEdit: eventOpen && row.counted && !row.adminVotingOverride,
   }
 }

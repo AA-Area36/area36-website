@@ -1,12 +1,7 @@
 import { z } from "zod"
-import { districtNumbers } from "@/lib/constants/districts"
-import { NEWSLETTER_DELIVERIES, SERVICE_POSITIONS } from "@/lib/quorum/constants"
+import { NEWSLETTER_DELIVERIES, QUORUM_DISTRICT_OPTIONS, SERVICE_POSITIONS, quorumPositionHasDetail } from "@/lib/quorum/constants"
 
-const districtValues = new Set([
-  ...districtNumbers.map(String),
-  "other",
-  "dont_know",
-])
+const districtValues = new Set(QUORUM_DISTRICT_OPTIONS.map(({ value }) => value))
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const QUORUM_EVENT_KEY_PATTERN = /^[A-Za-z0-9_-]{14}$/
@@ -30,7 +25,7 @@ export const quorumEventSchema = z.object({
 
 export type QuorumEventInput = z.infer<typeof quorumEventSchema>
 
-export const quorumRegistrationSchema = z
+const quorumRegistrationFields = z
   .object({
     name: z.string().trim().min(2, "First and last name are required").max(120),
     district: z.string().refine((value) => districtValues.has(value), "Select a valid district"),
@@ -49,20 +44,31 @@ export const quorumRegistrationSchema = z
     }),
     recaptchaToken: z.string().min(1, "Security verification is missing").max(4096),
   })
-  .superRefine((value, ctx) => {
-    if (
-      (value.servicePosition === "area_officer" || value.servicePosition === "area_committee_chair") &&
-      !value.positionDetail
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["positionDetail"],
-        message: value.servicePosition === "area_officer" ? "Enter the Area office" : "Enter the committee name",
-      })
-    }
-  })
+function requirePositionDetail(
+  value: Pick<z.infer<typeof quorumRegistrationFields>, "servicePosition" | "positionDetail">,
+  ctx: z.RefinementCtx,
+) {
+  if (quorumPositionHasDetail(value.servicePosition) && !value.positionDetail) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["positionDetail"],
+      message: value.servicePosition === "area_officer" ? "Enter the Area office" : "Enter the committee name",
+    })
+  }
+}
+
+export const quorumRegistrationSchema = quorumRegistrationFields.superRefine(requirePositionDetail)
+
+export const quorumCheckInEditSchema = quorumRegistrationFields.pick({
+  name: true,
+  district: true,
+  servicePosition: true,
+  positionDetail: true,
+  representation: true,
+}).superRefine(requirePositionDetail)
 
 export type QuorumRegistrationInput = z.infer<typeof quorumRegistrationSchema>
+export type QuorumCheckInEditInput = z.infer<typeof quorumCheckInEditSchema>
 
 export const quorumCorrectionSchema = z.object({
   submissionId: z.string().regex(SUBMISSION_ID_PATTERN, "Invalid submission ID"),

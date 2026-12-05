@@ -1,32 +1,35 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react"
-import { nanoid } from "nanoid"
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useGoogleReCaptcha } from "react-google-recaptcha-v3"
-import { CheckCircle2, ClipboardCheck, Loader2, LockKeyhole, UsersRound } from "lucide-react"
+import { ClipboardCheck, Loader2, LockKeyhole, UsersRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { districtOptions } from "@/lib/constants/districts"
 import { QUORUM_CHECK_IN_UNCONFIRMED } from "@/lib/quorum/check-in-errors"
-import { NEWSLETTER_DELIVERY_OPTIONS, SERVICE_POSITION_OPTIONS } from "@/lib/quorum/constants"
-import type { PublicQuorumEvent } from "@/lib/quorum/types"
+import { NEWSLETTER_DELIVERY_OPTIONS, QUORUM_DISTRICT_OPTIONS, SERVICE_POSITION_OPTIONS, quorumPositionHasDetail } from "@/lib/quorum/constants"
+import type { PublicQuorumEvent, QuorumCheckInSummary } from "@/lib/quorum/types"
 import { quorumRegistrationSchema, type QuorumRegistrationInput } from "@/lib/schemas/quorum"
-import { submitQuorumRegistration } from "./actions"
+import { restoreQuorumCheckIn, submitQuorumRegistration } from "./actions"
+import { clearQuorumCheckInAttempt, clearQuorumCheckInReceipt, getQuorumCheckInAttempt, readQuorumCheckInReceipt, storeQuorumCheckInReceipt } from "./check-in-storage"
+import { QuorumCheckInConfirmation } from "./quorum-check-in-confirmation"
+
+type CheckInView =
+  | { screen: "loading" | "form" | "restore-error" }
+  | { screen: "confirmed"; checkIn: QuorumCheckInSummary; receiptKey?: string }
 
 export function QuorumCheckInClient({ event }: { event: PublicQuorumEvent }) {
   const eventKey = event.eventKey
   const submissionInFlight = useRef(false)
-  const attemptId = useRef<string | null>(null)
+  const attempt = useRef<Awaited<ReturnType<typeof getQuorumCheckInAttempt>> | null>(null)
   const errorSummaryRef = useRef<HTMLDivElement>(null)
-  const successRef = useRef<HTMLHeadingElement>(null)
   const returnToForm = useRef(false)
-  const [submitted, setSubmitted] = useState(false)
+  const [view, setView] = useState<CheckInView>({ screen: "loading" })
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const { executeRecaptcha } = useGoogleReCaptcha()
@@ -53,16 +56,43 @@ export function QuorumCheckInClient({ event }: { event: PublicQuorumEvent }) {
     "aria-invalid": !!form.formState.errors[name],
     "aria-describedby": form.formState.errors[name] ? `${id}-error` : undefined,
   })
+  const restore = useCallback(async (signal?: AbortSignal) => {
+    const saved = readQuorumCheckInReceipt(eventKey)
+    if (!saved) {
+      setView({ screen: "form" })
+      return
+    }
+    try {
+      const result = await restoreQuorumCheckIn(eventKey, saved.receiptKey)
+      if (signal?.aborted) return
+      if (result.status === "found") {
+        setView({ screen: "confirmed", checkIn: result.checkIn, receiptKey: saved.receiptKey })
+      } else if (result.status === "missing") {
+        clearQuorumCheckInReceipt(eventKey)
+        setView({ screen: "form" })
+      } else {
+        setView({ screen: "restore-error" })
+      }
+    } catch {
+      if (!signal?.aborted) setView({ screen: "restore-error" })
+    }
+  }, [eventKey])
+
   useEffect(() => {
-    if (submitted) successRef.current?.focus()
-    else if (returnToForm.current) {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => void restore(controller.signal), 0)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [restore])
+
+  useEffect(() => {
+    if (view.screen === "form" && returnToForm.current) {
       form.setFocus("name")
       returnToForm.current = false
     }
-  }, [submitted, form])
+  }, [view.screen, form])
   // eslint-disable-next-line react-hooks/incompatible-library -- React Hook Form watch drives conditional role fields.
   const servicePosition = form.watch("servicePosition")
-  const needsPositionDetail = servicePosition === "area_officer" || servicePosition === "area_committee_chair"
+  const needsPositionDetail = quorumPositionHasDetail(servicePosition)
   const eventDate = useMemo(
     () => new Date(`${event.eventDate}T12:00:00`).toLocaleDateString("en-US", {
       weekday: "long",
@@ -106,19 +136,13 @@ export function QuorumCheckInClient({ event }: { event: PublicQuorumEvent }) {
         }
         form.setValue("recaptchaToken", token)
         await form.handleSubmit(async (data) => {
-          if (!attemptId.current) {
-            try {
-              const saved = sessionStorage.getItem(`quorum-check-in:${eventKey}`)
-              if (saved && /^[A-Za-z0-9_-]{18}$/.test(saved)) attemptId.current = saved
-            } catch { /* Private browsing may disable storage. */ }
-            attemptId.current ??= nanoid(18)
-            try { sessionStorage.setItem(`quorum-check-in:${eventKey}`, attemptId.current) } catch { /* Keep the in-memory ID. */ }
-          }
-          const result = await submitQuorumRegistration(eventKey, data, attemptId.current)
+          attempt.current ??= await getQuorumCheckInAttempt(eventKey)
+          const currentAttempt = attempt.current
+          const result = await submitQuorumRegistration(eventKey, data, currentAttempt.submissionId, currentAttempt.receiptKey)
           if (result.success) {
-            try { sessionStorage.removeItem(`quorum-check-in:${eventKey}`) } catch { /* No persistent ID. */ }
-            attemptId.current = null
-            setSubmitted(true)
+            storeQuorumCheckInReceipt(eventKey, currentAttempt, result.expiresAt)
+            attempt.current = null
+            setView({ screen: "confirmed", checkIn: result.checkIn, receiptKey: currentAttempt.receiptKey })
             form.reset()
           } else {
             setSubmitError(result.error)
@@ -132,22 +156,31 @@ export function QuorumCheckInClient({ event }: { event: PublicQuorumEvent }) {
     })
   }
 
-  if (submitted) {
+  function startNewCheckIn() {
+    clearQuorumCheckInReceipt(eventKey)
+    clearQuorumCheckInAttempt(eventKey)
+    attempt.current = null
+    returnToForm.current = true
+    setSubmitError(null)
+    form.reset()
+    setView({ screen: "form" })
+  }
+
+  if (view.screen === "confirmed") {
+    return <QuorumCheckInConfirmation event={event} initialCheckIn={view.checkIn} receiptKey={view.receiptKey} onNewCheckIn={startNewCheckIn} />
+  }
+
+  if (view.screen === "loading") {
+    return <p role="status" className="mx-auto max-w-xl px-4 py-16 text-center text-muted-foreground">Loading check-in…</p>
+  }
+
+  if (view.screen === "restore-error") {
     return (
-      <section className="relative overflow-hidden py-20 sm:py-28">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_hsl(var(--primary)/0.12),_transparent_48%)]" />
-        <div className="relative mx-auto max-w-xl px-4 text-center sm:px-6">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-            <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
-          </div>
-          <h1 ref={successRef} tabIndex={-1} className="mt-6 text-3xl font-bold tracking-tight">You’re checked in</h1>
-          <p className="mt-3 text-muted-foreground">Your attendance has been recorded for {event.title}.</p>
-          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <Button asChild>
-              <Link href={`/quorum/${event.eventKey}/dashboard`}>View quorum dashboard</Link>
-            </Button>
-            <Button variant="outline" onClick={() => { returnToForm.current = true; setSubmitted(false) }}>Check in another attendee</Button>
-          </div>
+      <section className="mx-auto max-w-xl px-4 py-16 text-center">
+        <h1 className="text-2xl font-bold">Could not load your saved check-in</h1>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Button onClick={() => { setView({ screen: "loading" }); void restore() }}>Try again</Button>
+          {event.status === "open" && <Button variant="outline" onClick={startNewCheckIn}>Submit a new check-in</Button>}
         </div>
       </section>
     )
@@ -210,9 +243,7 @@ export function QuorumCheckInClient({ event }: { event: PublicQuorumEvent }) {
                               <SelectValue placeholder="Choose a district" />
                             </SelectTrigger>
                             <SelectContent>
-                              {districtOptions.map((district) => <SelectItem key={district.value} value={district.value}>{district.label}</SelectItem>)}
-                              <SelectItem value="other">Other</SelectItem>
-                              <SelectItem value="dont_know">Don’t know</SelectItem>
+                              {QUORUM_DISTRICT_OPTIONS.map((district) => <SelectItem key={district.value} value={district.value}>{district.label}</SelectItem>)}
                             </SelectContent>
                           </Select>
                         )}

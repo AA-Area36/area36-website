@@ -164,6 +164,7 @@ Area admin dashboard modules include:
 - `GDRIVE_QUORUM_FOLDER_ID` points to [Website → quorum-records](https://drive.google.com/drive/folders/17c_fxGI1xGi4vkOTVAmsDe0k1irGrLMi). New quorum sheets are created there. When this setting is omitted, the app discovers its marked Quorum folder through Drive metadata.
 - Public check-in lives at `/quorum/[eventKey]`; public aggregate totals live at `/quorum/[eventKey]/dashboard`.
 - The public dashboard provides live and final voting and attendance totals by service position. It uses fixed role labels and groups unrecognized Area office titles under Other Area offices.
+- Check-in receipts are stored in the attendee’s browser for 24 hours and restore the saved details and effective voting status. While check-in is open, the receipt holder can edit the name, district, or service position on the original row.
 - The `no-store` attendee API requires an Area admin session. It returns abbreviated names, entered positions, districts, and voting status. Corrections are available for open events. Full check-in records are kept in the private spreadsheet.
 - `quorum:view` controls the Quorum admin navigation item and `quorum:edit` grants event management operations.
 

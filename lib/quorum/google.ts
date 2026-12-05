@@ -1,6 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare"
 import { getDb } from "@/lib/db"
 import { QuorumCheckInError } from "./check-in-errors"
+import { buildQuorumSeatKey, isQuorumAlternate } from "./classification"
 import { hashQuorumPayload, reserveQuorumRow } from "./idempotency"
 import { clearGoogleServiceAccountToken, getGoogleServiceAccountAccessToken } from "@/lib/google/delegated-auth"
 import { getGoogleServiceAccountCredentials } from "@/lib/google/sheets"
@@ -17,6 +18,7 @@ import {
   QUORUM_SUBMISSIONS_TAB,
   NEWSLETTER_DELIVERIES,
   SERVICE_POSITIONS,
+  quorumPositionHasDetail,
   type NewsletterDelivery,
   type ServicePosition,
 } from "./constants"
@@ -27,7 +29,7 @@ import type {
   QuorumEventStatus,
   VotingOverride,
 } from "./types"
-import type { QuorumRegistrationInput } from "@/lib/schemas/quorum"
+import type { QuorumCheckInEditInput, QuorumRegistrationInput } from "@/lib/schemas/quorum"
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3"
 const SHEETS_API = "https://sheets.googleapis.com/v4"
@@ -460,7 +462,7 @@ export async function appendQuorumSubmission(input: {
   registration: QuorumRegistrationInput
   isAlternate: boolean
   seatKey: string
-}): Promise<void> {
+}): Promise<string> {
   const db = await getDb()
   const registration = { ...input.registration, recaptchaToken: undefined }
   const payloadHash = await hashQuorumPayload(registration)
@@ -484,7 +486,7 @@ export async function appendQuorumSubmission(input: {
   const reservedValues = await readSheetForCheckIn<{ values?: SheetValue[][] }>(`${SHEETS_API}/spreadsheets/${encodeURIComponent(input.event.spreadsheetId)}/values/${reservedRange}`)
   const occupiedRow = reservedValues.values?.[0] ?? []
   const occupied = occupiedRow[0]
-  if (occupied === input.submissionId) return // Preserve later admin corrections on retries.
+  if (occupied === input.submissionId) return reservation.submittedAt // Preserve later corrections on retries.
   if (occupiedRow.some(value => value !== "" && value !== null)) {
     throw new QuorumCheckInError("row_occupied", "Reserved check-in row was edited")
   }
@@ -517,6 +519,7 @@ export async function appendQuorumSubmission(input: {
     `${SHEETS_API}/spreadsheets/${encodeURIComponent(input.event.spreadsheetId)}/values/${range}?valueInputOption=RAW`,
     { method: "PUT", body: JSON.stringify({ values: [row] }) },
   )
+  return reservation.submittedAt
 }
 
 function asString(value: unknown): string {
@@ -603,6 +606,40 @@ export async function getQuorumAdminRows(spreadsheetId: string): Promise<QuorumA
       newsletterDelivery: asNewsletterDelivery(row[21]),
     }))
     .filter((row) => row.submissionId)
+}
+
+export async function updateQuorumCheckIn(
+  event: QuorumEvent,
+  row: QuorumAdminRow,
+  { name, district, servicePosition, positionDetail, representation }: QuorumCheckInEditInput,
+): Promise<QuorumAdminRow> {
+  const updated = {
+    ...row,
+    name,
+    district,
+    servicePosition,
+    positionDetail: quorumPositionHasDetail(servicePosition) ? positionDetail : "",
+    isAlternate: isQuorumAlternate(servicePosition, representation),
+  }
+  updated.seatKey = buildQuorumSeatKey(updated)
+
+  const sheet = QUORUM_SUBMISSIONS_TAB
+  const rowNumber = row.sheetRowNumber
+  await googleRequest(
+    `${SHEETS_API}/spreadsheets/${encodeURIComponent(event.spreadsheetId)}/values:batchUpdate`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        valueInputOption: "RAW",
+        data: [
+          { range: `${sheet}!C${rowNumber}:D${rowNumber}`, values: [[updated.name, updated.district]] },
+          { range: `${sheet}!F${rowNumber}:H${rowNumber}`, values: [[updated.servicePosition, updated.positionDetail, updated.isAlternate]] },
+          { range: `${sheet}!O${rowNumber}`, values: [[updated.seatKey]] },
+        ],
+      }),
+    },
+  )
+  return updated
 }
 
 function rowNumberFor(rows: QuorumAdminRow[], submissionId: string): number {

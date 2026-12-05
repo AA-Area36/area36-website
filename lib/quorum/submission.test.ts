@@ -8,8 +8,8 @@ vi.mock("@/lib/google/delegated-auth", () => ({
   getGoogleServiceAccountAccessToken: async () => "synthetic-token",
   clearGoogleServiceAccountToken: vi.fn(),
 }))
-import { appendQuorumSubmission } from "./google"
-import { QUORUM_SUBMISSIONS_TAB } from "./constants"
+import { appendQuorumSubmission, getQuorumAdminRows, updateQuorumCheckIn } from "./google"
+import { QUORUM_COLUMN, QUORUM_SUBMISSIONS_TAB } from "./constants"
 
 type SheetCell = string | number | boolean | null
 const input: Parameters<typeof appendQuorumSubmission>[0] = {
@@ -62,6 +62,19 @@ describe("Sheets check-in reconciliation", () => {
       if (parsed.searchParams.get("fields") === "sheets.properties") {
         return Response.json({ sheets: [{ properties: { sheetId: 0, title: QUORUM_SUBMISSIONS_TAB, gridProperties: { rowCount } } }] })
       }
+      if (path.endsWith("/values:batchUpdate") && method === "POST") {
+        const body = JSON.parse(String(init.body))
+        expect(body.valueInputOption).toBe("RAW")
+        for (const { range, values } of body.data) {
+          const address = range.match(/!([A-Z])(\d+)/)
+          if (!address) throw new Error(`Unexpected fixture range: ${range}`)
+          const row = Number(address[2])
+          const cells = rows.get(row)!
+          cells.splice(address[1].charCodeAt(0) - 65, values[0].length, ...values[0])
+          operations.push(range)
+        }
+        return Response.json({})
+      }
       if (path.endsWith(":batchUpdate") && method === "POST") {
         const body = JSON.parse(String(init.body))
         const expansion = body.requests[0].appendDimension
@@ -69,6 +82,9 @@ describe("Sheets check-in reconciliation", () => {
         rowCount += expansion.length
         operations.push("expand")
         return Response.json({})
+      }
+      if (path.endsWith("!A2:V")) {
+        return Response.json({ values: [...rows.entries()].filter(([row]) => row > 1).map(([, cells]) => cells) })
       }
       const range = path.match(/!A(\d+):V(\d+)$/)
       if (!range || range[1] !== range[2]) throw new Error(`Unexpected fixture request: ${method} ${path}`)
@@ -105,6 +121,22 @@ describe("Sheets check-in reconciliation", () => {
     await expect(appendQuorumSubmission(input)).rejects.toMatchObject({ code: "sheet_unavailable", upstreamStatus: 503 })
     expect(operations).toEqual([])
     expect(database.sqlite.prepare("SELECT count(*) AS count FROM quorum_submission_reservations").get()?.count).toBe(0)
+  })
+
+  it("edits service details on the original row while preserving its ID and contact fields", async () => {
+    await appendQuorumSubmission(input)
+    const [original] = await getQuorumAdminRows(input.event.spreadsheetId)
+    const updated = await updateQuorumCheckIn(input.event, original, {
+      name: "Corrected Name", district: "12", servicePosition: "dcm", positionDetail: "", representation: "primary",
+    })
+    const saved = rows.get(2)!
+    expect(operations.slice(-3)).toEqual(["Submissions!C2:D2", "Submissions!F2:H2", "Submissions!O2"])
+    expect(saved[QUORUM_COLUMN.submissionId]).toBe(input.submissionId)
+    expect(saved[QUORUM_COLUMN.email]).toBe(input.registration.email)
+    expect(saved[QUORUM_COLUMN.homeGroup]).toBe(input.registration.homeGroup)
+    expect(saved[QUORUM_COLUMN.counted]).toBe(true)
+    expect(updated).toMatchObject({ name: "Corrected Name", district: "12", servicePosition: "dcm", seatKey: "dcm:12" })
+    expect(rows.size).toBe(2)
   })
 
   it("reconciles a committed PUT with a lost response without another write or attendee row", async () => {

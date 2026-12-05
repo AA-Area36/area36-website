@@ -95,3 +95,13 @@ export type QuorumRosterRow = Pick<
 }
 
 export type QuorumDashboardAttendance = { closed: boolean; canEdit: boolean; rows: QuorumRosterRow[] }
+
+export type QuorumCheckInSummary = {
+  name: string
+  district: string
+  servicePosition: ServicePosition
+  positionDetail: string
+  representation: "primary" | "alternate"
+  votingStatus: VotingClassification | "excluded" | null
+  canEdit: boolean
+}

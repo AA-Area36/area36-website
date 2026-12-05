@@ -1,4 +1,4 @@
-import type { ServicePosition } from "./constants"
+import { quorumPositionHasDetail, type ServicePosition } from "./constants"
 import type {
   ClassifiedQuorumRow,
   QuorumCountingRow,
@@ -26,6 +26,11 @@ export function normalizeSeatFragment(value: string): string {
 }
 export function isVotingEligiblePosition(position: ServicePosition): boolean {
   return ELIGIBLE_POSITIONS.has(position)
+}
+
+export function isQuorumAlternate(position: ServicePosition, representation: "primary" | "alternate") {
+  return position === "alt_gsr" || position === "alt_dcm" ||
+    (quorumPositionHasDetail(position) && representation === "alternate")
 }
 
 export function buildQuorumSeatKey(input: {

@@ -1,3 +1,5 @@
+import { districtOptions } from "@/lib/constants/districts"
+
 export const QUORUM_APP_PROPERTIES = {
   feature: "a36Feature",
   eventKey: "a36QuorumEventKey",
@@ -15,6 +17,13 @@ export const QUORUM_ROOT_PROPERTY_VALUE = "1"
 export const QUORUM_SCHEMA_VERSION = "2"
 export const QUORUM_SUBMISSIONS_TAB = "Submissions"
 export const QUORUM_CONFIG_TAB = "Config"
+export const QUORUM_RECEIPT_TTL_MS = 24 * 60 * 60 * 1000
+
+export const QUORUM_DISTRICT_OPTIONS = [
+  ...districtOptions,
+  { value: "other", label: "Other" },
+  { value: "dont_know", label: "Don’t know" },
+]
 
 export const SERVICE_POSITIONS = [
   "general_member",
@@ -32,6 +41,10 @@ export const SERVICE_POSITIONS = [
 ] as const
 
 export type ServicePosition = (typeof SERVICE_POSITIONS)[number]
+
+export function quorumPositionHasDetail(position: ServicePosition): boolean {
+  return position === "area_officer" || position === "area_committee_chair"
+}
 
 export const SERVICE_POSITION_OPTIONS: ReadonlyArray<{
   value: ServicePosition

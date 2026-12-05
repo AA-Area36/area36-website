@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QuorumCheckInError } from "@/lib/quorum/check-in-errors"
+import { QUORUM_RECEIPT_TTL_MS } from "@/lib/quorum/constants"
+import { quorumReceiptSubmissionId } from "@/lib/quorum/receipt"
 import type { QuorumRegistrationInput } from "@/lib/schemas/quorum"
-import type { QuorumEvent } from "@/lib/quorum/types"
+import type { QuorumAdminRow, QuorumEvent } from "@/lib/quorum/types"
 
 const mocks = vi.hoisted(() => ({
   checkRateLimit: vi.fn(),
   getClientIp: vi.fn(),
   verifyRecaptcha: vi.fn(),
   getQuorumEventByKey: vi.fn(),
+  getQuorumAdminRows: vi.fn(),
+  getQuorumReservation: vi.fn(),
+  updateQuorumCheckIn: vi.fn(),
   appendQuorumSubmission: vi.fn(),
   invalidateEdgeCache: vi.fn(),
 }))
@@ -19,11 +24,15 @@ vi.mock("@/lib/security/rate-limit", () => ({
 vi.mock("@/lib/security/recaptcha", () => ({ verifyRecaptcha: mocks.verifyRecaptcha }))
 vi.mock("@/lib/quorum/google", () => ({
   getQuorumEventByKey: mocks.getQuorumEventByKey,
+  getQuorumAdminRows: mocks.getQuorumAdminRows,
+  updateQuorumCheckIn: mocks.updateQuorumCheckIn,
   appendQuorumSubmission: mocks.appendQuorumSubmission,
 }))
+vi.mock("@/lib/quorum/idempotency", () => ({ getQuorumReservation: mocks.getQuorumReservation }))
+vi.mock("@/lib/db", () => ({ getDb: async () => ({ $client: {} }) }))
 vi.mock("@/lib/cache/edge-cache", () => ({ invalidateEdgeCache: mocks.invalidateEdgeCache }))
 
-import { submitQuorumRegistration } from "./actions"
+import { restoreQuorumCheckIn, saveQuorumCheckInEdit, submitQuorumRegistration } from "./actions"
 
 const event: QuorumEvent = {
   eventKey: "testEventKey01",
@@ -50,6 +59,28 @@ const registration: QuorumRegistrationInput = {
   newsletterDelivery: "neither",
   recaptchaToken: "test-verification-token",
 }
+const edit = { name: "Corrected Attendee", district: "4", servicePosition: "gsr" as const, positionDetail: "", representation: "primary" as const }
+const receiptKey = "r".repeat(32)
+const submittedAt = new Date().toISOString()
+
+function attendee(submissionId: string): QuorumAdminRow {
+  return {
+    ...registration,
+    name: "Test Attendee",
+    servicePosition: "general_member",
+    submittedAt,
+    submissionId,
+    sheetRowNumber: 2,
+    counted: true,
+    isAlternate: false,
+    seatKey: "",
+    adminVotingOverride: "",
+    correctionReason: "",
+    correctedBy: "",
+    correctedAt: "",
+    source: "test",
+  }
+}
 
 describe("Quorum check-in side effects", () => {
   beforeEach(() => {
@@ -59,7 +90,8 @@ describe("Quorum check-in side effects", () => {
     mocks.checkRateLimit.mockResolvedValue({ ok: true })
     mocks.verifyRecaptcha.mockResolvedValue({ success: true })
     mocks.getQuorumEventByKey.mockResolvedValue(event)
-    mocks.appendQuorumSubmission.mockResolvedValue(undefined)
+    mocks.appendQuorumSubmission.mockResolvedValue(submittedAt)
+    mocks.getQuorumAdminRows.mockResolvedValue([])
     mocks.invalidateEdgeCache.mockResolvedValue(undefined)
   })
 
@@ -136,7 +168,8 @@ describe("Quorum check-in side effects", () => {
   })
 
   it("appends one normalized alternate and invalidates only that event summary afterward", async () => {
-    await expect(submitQuorumRegistration(event.eventKey, registration, "attempt12345678901")).resolves.toEqual({ success: true })
+    await expect(submitQuorumRegistration(event.eventKey, registration, "attempt12345678901"))
+      .resolves.toMatchObject({ success: true, expiresAt: Date.parse(submittedAt) + QUORUM_RECEIPT_TTL_MS })
     expect(mocks.getQuorumEventByKey).toHaveBeenCalledExactlyOnceWith(event.eventKey)
     expect(mocks.appendQuorumSubmission).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       event,
@@ -156,5 +189,45 @@ describe("Quorum check-in side effects", () => {
     await expect(submitQuorumRegistration(event.eventKey, registration, "attempt12345678901")).resolves.toMatchObject({ success: true })
     expect(mocks.appendQuorumSubmission).toHaveBeenCalledOnce()
     expect(mocks.invalidateEdgeCache).toHaveBeenCalledOnce()
+  })
+
+  it("shows the confirmed vote and a receipt for the matching submission key", async () => {
+    const submissionId = await quorumReceiptSubmissionId(event.eventKey, receiptKey)
+    mocks.getQuorumAdminRows.mockResolvedValue([attendee(submissionId)])
+    await expect(submitQuorumRegistration(event.eventKey, registration, submissionId, receiptKey))
+      .resolves.toMatchObject({
+        success: true,
+        checkIn: { name: "Test Attendee", servicePosition: "general_member", votingStatus: "non_voting", canEdit: true },
+      })
+    await expect(submitQuorumRegistration(event.eventKey, registration, submissionId, "x".repeat(32)))
+      .resolves.toMatchObject({ success: false })
+    expect(mocks.appendQuorumSubmission).toHaveBeenCalledOnce()
+  })
+
+  it("rejects an expired receipt or bare row ID before loading the event sheet", async () => {
+    const submissionId = await quorumReceiptSubmissionId(event.eventKey, receiptKey)
+    mocks.getQuorumReservation.mockResolvedValue({ submittedAt: new Date(Date.now() - QUORUM_RECEIPT_TTL_MS - 1).toISOString() })
+    await expect(restoreQuorumCheckIn(event.eventKey, submissionId)).resolves.toEqual({ status: "missing" })
+    await expect(restoreQuorumCheckIn(event.eventKey, receiptKey)).resolves.toEqual({ status: "missing" })
+    await expect(saveQuorumCheckInEdit(event.eventKey, receiptKey, edit)).resolves.toMatchObject({ success: false })
+    expect(mocks.getQuorumEventByKey).not.toHaveBeenCalled()
+    expect(mocks.getQuorumAdminRows).not.toHaveBeenCalled()
+    expect(mocks.updateQuorumCheckIn).not.toHaveBeenCalled()
+  })
+
+  it("updates the receipt's original row and recomputes its effective vote", async () => {
+    const submissionId = await quorumReceiptSubmissionId(event.eventKey, receiptKey)
+    const row = attendee(submissionId)
+    mocks.getQuorumReservation.mockResolvedValue({ submittedAt })
+    mocks.getQuorumAdminRows.mockResolvedValue([row])
+    mocks.updateQuorumCheckIn.mockResolvedValue({ ...row, ...edit, seatKey: "gsr:4:test-group" })
+
+    const result = await saveQuorumCheckInEdit(event.eventKey, receiptKey, edit)
+    expect(result).toMatchObject({ success: true, checkIn: { name: edit.name, district: "4", servicePosition: "gsr", votingStatus: "voting" } })
+    expect(mocks.getQuorumReservation).toHaveBeenCalledWith({}, event.eventKey, submissionId)
+    expect(mocks.updateQuorumCheckIn).toHaveBeenCalledExactlyOnceWith(event, row, edit)
+    expect(mocks.appendQuorumSubmission).not.toHaveBeenCalled()
+    expect(JSON.stringify(result)).not.toContain(registration.email)
+    expect(mocks.invalidateEdgeCache).toHaveBeenCalledExactlyOnceWith(`quorum:summary:${event.eventKey}`)
   })
 })

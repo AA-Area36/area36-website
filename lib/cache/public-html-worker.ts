@@ -67,7 +67,7 @@ export function getPublicHtmlCacheKey(
     url.pathname.startsWith("/api") ||
     url.pathname === "/elections" ||
     url.pathname.startsWith("/elections/") ||
-    /^\/quorum\/[^/]+\/dashboard\/?$/.test(url.pathname) ||
+    /^\/quorum\/[^/]+(?:\/dashboard)?\/?$/.test(url.pathname) ||
     url.pathname.startsWith("/_next") ||
     url.pathname === "/favicon.ico"
   ) {
