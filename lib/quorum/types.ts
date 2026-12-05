@@ -73,3 +73,16 @@ export type QuorumSummary = {
   status: QuorumEventStatus
   updatedAt: string
 }
+
+export type QuorumAttendanceCounts = Pick<QuorumSummary, "voting" | "nonVoting" | "total">
+
+export type QuorumAttendanceBreakdown = {
+  positions: Partial<Record<ServicePosition, QuorumAttendanceCounts>>
+  areaOffices: Array<{ id: string; label: string; counts: QuorumAttendanceCounts }>
+  totals: QuorumAttendanceCounts
+}
+
+export type QuorumDashboardAttendance = { breakdown: QuorumAttendanceBreakdown } & (
+  | { closed: true }
+  | { closed: false; canEdit: boolean; rows: ClassifiedQuorumRow<QuorumAdminRow>[] }
+)

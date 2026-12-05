@@ -68,12 +68,9 @@ export async function requireCorrectionsDeleteSession(): Promise<A36Session | nu
   return null
 }
 
-export async function requireQuorumReadSession(): Promise<A36Session | null> {
-  const session = await getSession()
-  if (!session) return null
-  if (await isEffectivelyAreaAdmin(session)) return session
-  if (await hasPermission(session, "quorum:view")) return session
-  return null
+export async function requireQuorumDashboardSession(): Promise<A36Session | null> {
+  const session = await requireAreaAdminSession()
+  return session && (await isEffectivelyAreaAdmin(session)) ? session : null
 }
 
 export async function requireQuorumWriteSession(): Promise<A36Session | null> {

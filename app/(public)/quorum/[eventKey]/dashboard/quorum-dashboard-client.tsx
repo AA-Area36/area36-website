@@ -2,13 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { Check, Clock3, Radio, Users, Vote } from "lucide-react"
+import { Check, Clock3, Radio, ShieldCheck, Users, Vote } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { PublicQuorumEvent, QuorumSummary } from "@/lib/quorum/types"
 import { QuorumAdminPanel } from "./quorum-admin-panel"
 
-export function QuorumDashboardClient({ event, initialSummary }: { event: PublicQuorumEvent; initialSummary: QuorumSummary }) {
+export function QuorumDashboardClient({ event, initialSummary, canViewAttendance }: {
+  event: PublicQuorumEvent
+  initialSummary: QuorumSummary
+  canViewAttendance: boolean
+}) {
   const [summary, setSummary] = useState(initialSummary)
   const [connectionError, setConnectionError] = useState(false)
   const refreshInFlight = useRef(false)
@@ -64,7 +68,10 @@ export function QuorumDashboardClient({ event, initialSummary }: { event: Public
             <h1 className="mt-5 max-w-4xl text-4xl font-bold tracking-tight text-balance sm:text-6xl">{event.title}</h1>
             <p className="mt-4 text-lg text-muted-foreground">{eventDate}</p>
           </div>
-          {summary.status === "open" && <Button asChild variant="outline"><Link href={`/quorum/${event.eventKey}`}>Open check-in form</Link></Button>}
+          <div className="flex flex-wrap gap-2">
+            {summary.status === "open" && <Button asChild variant="outline"><Link href={`/quorum/${event.eventKey}`}>Open check-in form</Link></Button>}
+            {canViewAttendance && <Button asChild variant="outline"><a href="#quorum-attendance"><ShieldCheck className="h-4 w-4" />Admin attendance</a></Button>}
+          </div>
         </div>
       </section>
 
@@ -96,7 +103,7 @@ export function QuorumDashboardClient({ event, initialSummary }: { event: Public
         </div>
       </section>
 
-      {summary.status === "open" && <QuorumAdminPanel eventKey={event.eventKey} />}
+      {canViewAttendance && <QuorumAdminPanel key={event.eventKey} eventKey={event.eventKey} eventStatus={summary.status} />}
     </div>
   )
 }

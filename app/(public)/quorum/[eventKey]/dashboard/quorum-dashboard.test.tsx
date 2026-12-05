@@ -1,0 +1,107 @@
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { GET } from "@/app/api/quorum/[eventKey]/admin/attendees/route"
+import { getSession } from "@/lib/auth"
+import { getQuorumAdminRows, getQuorumCountingRows, getQuorumEventByKey } from "@/lib/quorum/google"
+import type { QuorumAdminRow, QuorumEvent } from "@/lib/quorum/types"
+import QuorumDashboardPage from "./page"
+
+vi.mock("@/lib/auth", () => ({ getSession: vi.fn() }))
+vi.mock("@/lib/quorum/google", () => ({
+  getQuorumAdminRows: vi.fn(),
+  getQuorumCountingRows: vi.fn(),
+  getQuorumEventByKey: vi.fn(),
+}))
+
+const event: QuorumEvent = {
+  eventKey: "quorumEvent123",
+  spreadsheetId: "private-sheet",
+  title: "Test Area Assembly",
+  eventDate: "2026-12-05",
+  status: "open",
+  quorumTarget: 1,
+  featured: false,
+}
+const context = { params: Promise.resolve({ eventKey: event.eventKey }) }
+const attendancePath = `/api/quorum/${event.eventKey}/admin/attendees`
+const row: QuorumAdminRow = {
+  submissionId: "test-submission",
+  submittedAt: "2026-12-05T15:00:00.000Z",
+  servicePosition: "area_officer",
+  positionDetail: "Area Chairperson",
+  isAlternate: false,
+  seatKey: "area-officer:chairperson",
+  adminVotingOverride: "",
+  counted: true,
+  sheetRowNumber: 2,
+  name: "Test Attendee",
+  district: "4",
+  homeGroup: "Test Group",
+  email: "attendee@example.invalid",
+  phone: "5550101",
+  streetAddress: "123 Test Street",
+  city: "Test City",
+  state: "MN",
+  zip: "55001",
+  correctionReason: "",
+  correctedBy: "",
+  correctedAt: "",
+  source: "test",
+  newsletterDelivery: "neither",
+}
+
+describe("quorum dashboard attendance", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getSession).mockResolvedValue({
+      user: { id: "admin", email: "admin@example.invalid", isAreaAdmin: true, districtAdminFor: [] },
+      expires: "2099-12-05T00:00:00.000Z",
+    })
+    vi.mocked(getQuorumEventByKey).mockResolvedValue(event)
+    vi.mocked(getQuorumAdminRows).mockResolvedValue([row])
+    vi.mocked(getQuorumCountingRows).mockResolvedValue([row])
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      expect(url).toBe(attendancePath)
+      return GET(new Request(`https://area36.org${url}`), context)
+    }))
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("renders the public quorum total without requesting attendance for signed-out visitors", async () => {
+    vi.mocked(getSession).mockResolvedValue(null)
+    render(await QuorumDashboardPage(context))
+
+    expect(screen.getByText("Quorum has been met")).toBeVisible()
+    expect(screen.queryByRole("link", { name: "Admin attendance" })).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("recovers from a load failure and clears live attendance when admin access ends", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }))
+    render(await QuorumDashboardPage(context))
+
+    expect(screen.getByRole("link", { name: "Admin attendance" })).toHaveAttribute("href", "#quorum-attendance")
+    await screen.findByText("Could not refresh attendance. Try refreshing again.")
+    fireEvent.click(screen.getByRole("button", { name: "Refresh attendance" }))
+    const breakdown = await screen.findByRole("table", { name: "Attendance by service position" })
+    const chair = within(breakdown).getByRole("rowheader", { name: "Area Chair" }).closest("tr")!
+    expect(within(chair).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["1", "0", "1"])
+    expect(screen.getByText(row.name)).toBeVisible()
+
+    vi.mocked(getSession).mockResolvedValue(null)
+    fireEvent.click(screen.getByRole("button", { name: "Refresh attendance" }))
+    await screen.findByText("Sign in with an Area admin account to view attendance.")
+    expect(breakdown).not.toBeInTheDocument()
+    expect(screen.queryByText(row.name)).not.toBeInTheDocument()
+  })
+
+  it("shows final counts and the archive link for closed events", async () => {
+    vi.mocked(getQuorumEventByKey).mockResolvedValue({ ...event, status: "closed" })
+    render(await QuorumDashboardPage(context))
+
+    expect(await screen.findByRole("table", { name: "Final attendance by service position" })).toBeVisible()
+    expect(screen.getByRole("link", { name: "Find the event in Quorum admin" })).toHaveAttribute("href", "/admin/quorum")
+    expect(screen.queryByText(row.name)).not.toBeInTheDocument()
+  })
+})
