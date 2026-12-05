@@ -1,5 +1,6 @@
 import { normalizeSeatFragment } from "./classification"
-import type { ClassifiedQuorumRow, QuorumAttendanceBreakdown, QuorumAttendanceCounts } from "./types"
+import { QUORUM_AREA_OFFICES } from "./constants"
+import type { ClassifiedQuorumRow, QuorumAdminRow, QuorumAttendanceBreakdown, QuorumAttendanceCounts, QuorumRosterRow } from "./types"
 
 function emptyCounts(): QuorumAttendanceCounts {
   return { voting: 0, nonVoting: 0, total: 0 }
@@ -10,11 +11,9 @@ function countAttendee(counts: QuorumAttendanceCounts, row: ClassifiedQuorumRow)
   counts.total++
 }
 
-export function buildQuorumAttendanceBreakdown(
-  { rows, voting, nonVoting, total }: QuorumAttendanceCounts & { rows: ClassifiedQuorumRow[] },
-): QuorumAttendanceBreakdown {
+export function buildQuorumAttendanceBreakdown(rows: ClassifiedQuorumRow[]): QuorumAttendanceBreakdown {
   const positions: QuorumAttendanceBreakdown["positions"] = {}
-  const areaOffices = new Map([["area-chair", { label: "Area Chair", counts: emptyCounts() }]])
+  const areaOffices: QuorumAttendanceBreakdown["areaOffices"] = {}
 
   for (const row of rows) {
     if (!row.counted) continue
@@ -23,17 +22,34 @@ export function buildQuorumAttendanceBreakdown(
     countAttendee(counts, row)
     if (row.servicePosition !== "area_officer") continue
 
-    const title = row.positionDetail.trim()
-    const normalizedTitle = normalizeSeatFragment(title)
-    const key = /^(area(-36)?-)?chair(-?person)?$/.test(normalizedTitle) ? "area-chair" : normalizedTitle
-    const office = areaOffices.get(key) ?? { label: title || "Office unspecified", counts: emptyCounts() }
-    countAttendee(office.counts, row)
-    areaOffices.set(key, office)
+    const title = normalizeSeatFragment(row.positionDetail)
+      .replace(/^(alt-|alternate-)?area(?:-36)?-/, "$1")
+      .replace(/^alt-/, "alternate-")
+      .replace(/chair-?person$/, "chair")
+    const office = QUORUM_AREA_OFFICES.find(({ value }) => value === title)?.value ?? "other"
+    countAttendee(areaOffices[office] ??= emptyCounts(), row)
   }
 
+  return { positions, areaOffices }
+}
+
+export function toQuorumRosterRow(row: ClassifiedQuorumRow<QuorumAdminRow>): QuorumRosterRow {
+  const parts = row.name.trim().split(/\s+/)
+  if (parts.length > 2 && /^(?:jr\.?|sr\.?|ii|iii|iv|v)$/i.test(parts.at(-1) ?? "")) parts.pop()
+  const initial = parts.length > 1 ? parts.at(-1)?.match(/\p{L}/u)?.[0] : undefined
+  const displayName = initial ? `${parts[0]} ${initial.toUpperCase()}.` : parts[0] || "Name unavailable"
+
   return {
-    positions,
-    areaOffices: Array.from(areaOffices, ([id, office]) => ({ id, ...office })),
-    totals: { voting, nonVoting, total },
+    submissionId: row.submissionId,
+    submittedAt: row.submittedAt,
+    displayName,
+    servicePosition: row.servicePosition,
+    positionDetail: row.positionDetail,
+    isAlternate: row.isAlternate,
+    counted: row.counted,
+    effectiveClassification: row.effectiveClassification,
+    conflict: row.conflict,
+    hasVotingSeat: !!row.seatKey,
+    hasVotingOverride: !!row.adminVotingOverride,
   }
 }

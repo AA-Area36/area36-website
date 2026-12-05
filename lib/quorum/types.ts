@@ -1,4 +1,4 @@
-import type { NewsletterDelivery, ServicePosition } from "./constants"
+import type { NewsletterDelivery, QuorumAreaOffice, ServicePosition } from "./constants"
 
 export type QuorumEventStatus = "open" | "closed"
 export type VotingClassification = "voting" | "non_voting"
@@ -64,25 +64,33 @@ export type ClassifiedQuorumRow<T extends QuorumCountingRow = QuorumCountingRow>
   conflict: string | null
 }
 
-export type QuorumSummary = {
+export type QuorumAttendanceCounts = {
   voting: number
   nonVoting: number
   total: number
+}
+
+export type QuorumSummary = QuorumAttendanceCounts & {
   target: number
   quorumMet: boolean
   status: QuorumEventStatus
   updatedAt: string
+  breakdown: QuorumAttendanceBreakdown
 }
-
-export type QuorumAttendanceCounts = Pick<QuorumSummary, "voting" | "nonVoting" | "total">
 
 export type QuorumAttendanceBreakdown = {
   positions: Partial<Record<ServicePosition, QuorumAttendanceCounts>>
-  areaOffices: Array<{ id: string; label: string; counts: QuorumAttendanceCounts }>
-  totals: QuorumAttendanceCounts
+  areaOffices: Partial<Record<QuorumAreaOffice, QuorumAttendanceCounts>>
 }
 
-export type QuorumDashboardAttendance = { breakdown: QuorumAttendanceBreakdown } & (
-  | { closed: true }
-  | { closed: false; canEdit: boolean; rows: ClassifiedQuorumRow<QuorumAdminRow>[] }
-)
+export type QuorumRosterRow = Pick<
+  ClassifiedQuorumRow,
+  "submissionId" | "submittedAt" | "servicePosition" | "positionDetail" | "isAlternate" |
+  "counted" | "effectiveClassification" | "conflict"
+> & {
+  displayName: string
+  hasVotingSeat: boolean
+  hasVotingOverride: boolean
+}
+
+export type QuorumDashboardAttendance = { closed: boolean; canEdit: boolean; rows: QuorumRosterRow[] }

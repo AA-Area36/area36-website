@@ -1,3 +1,4 @@
+import { buildQuorumAttendanceBreakdown } from "./attendance"
 import { classifyQuorumRows } from "./classification"
 import { getQuorumCountingRows } from "./google"
 import type { QuorumEvent, QuorumSummary } from "./types"
@@ -13,5 +14,6 @@ export async function buildQuorumSummary(event: QuorumEvent): Promise<QuorumSumm
     quorumMet: counts.voting >= event.quorumTarget,
     status: event.status,
     updatedAt: new Date().toISOString(),
+    breakdown: buildQuorumAttendanceBreakdown(counts.rows),
   }
 }

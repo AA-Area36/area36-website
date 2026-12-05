@@ -140,7 +140,7 @@ Expanded structures:
 | Recording media | `/api/recordings/stream/[fileId]`, `/api/recordings/download/[fileId]` | Streaming/download with folder access checks |
 | Site health | `/api/healthz` | Runtime + DB heartbeat |
 | Reports | `/api/reports/[month]` | Monthly report artifact retrieval |
-| Quorum | `/api/quorum/[eventKey]/summary`, `/api/quorum/[eventKey]/admin/attendees` | Public aggregate totals and Area-admin attendance breakdown and corrections |
+| Quorum | `/api/quorum/[eventKey]/summary`, `/api/quorum/[eventKey]/admin/attendees` | Public aggregate totals by service position and Area admin attendee list and corrections |
 | Auth | `/api/auth/[...nextauth]` | NextAuth handlers |
 
 ## 9. Admin Capabilities by Area
@@ -163,8 +163,8 @@ Area admin dashboard modules include:
 - The owner grant creates new spreadsheets because service accounts do not receive personal Drive storage quota. The records folder is shared with the existing service account, which uses a direct service-account Drive token to handle all unauthenticated form submissions, dashboard reads, and admin corrections server-to-server. Drive resource permissions restrict that identity to folders explicitly shared with it.
 - `GDRIVE_QUORUM_FOLDER_ID` points to [Website → quorum-records](https://drive.google.com/drive/folders/17c_fxGI1xGi4vkOTVAmsDe0k1irGrLMi). New quorum sheets are created there. When this setting is omitted, the app discovers its marked Quorum folder through Drive metadata.
 - Public check-in lives at `/quorum/[eventKey]`; public aggregate totals live at `/quorum/[eventKey]/dashboard`.
-- The `no-store` attendance API requires an Area admin session. It serves service position totals for every event and the roster and corrections for open events.
-- Closed events display final role totals to Area admins. The private event spreadsheet holds the attendee list.
+- The public dashboard provides live and final voting and attendance totals by service position. It uses fixed role labels and groups unrecognized Area office titles under Other Area offices.
+- The `no-store` attendee API requires an Area admin session. It returns abbreviated names, entered positions, and voting status. Corrections are available for open events. Full check-in records are kept in the private spreadsheet.
 - `quorum:view` controls the Quorum admin navigation item and `quorum:edit` grants event management operations.
 
 District admin modules (hosted districts):

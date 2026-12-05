@@ -3,6 +3,7 @@
 import { quorumEventKeySchema, quorumRegistrationSchema, type QuorumRegistrationInput } from "@/lib/schemas/quorum"
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit"
 import { verifyRecaptcha } from "@/lib/security/recaptcha"
+import { QUORUM_CHECK_IN_UNCONFIRMED, QuorumCheckInError } from "@/lib/quorum/check-in-errors"
 import { buildQuorumSeatKey } from "@/lib/quorum/classification"
 import { appendQuorumSubmission, getQuorumEventByKey } from "@/lib/quorum/google"
 import { invalidateEdgeCache } from "@/lib/cache/edge-cache"
@@ -59,7 +60,22 @@ export async function submitQuorumRegistration(eventKey: string, data: QuorumReg
     }
     return { success: true as const }
   } catch (error) {
-    console.error("Quorum check-in failed", getRedactedErrorMetadata(error))
-    return { success: false as const, error: "We could not save your check-in. Please try again." }
+    const checkInError = error instanceof QuorumCheckInError ? error : null
+    console.error("Quorum check-in failed", {
+      ...getRedactedErrorMetadata(error),
+      eventKey: parsedEventKey.data,
+      code: checkInError?.code ?? "unconfirmed",
+      upstreamStatus: checkInError?.upstreamStatus,
+    })
+    switch (checkInError?.code) {
+      case "details_changed":
+        return { success: false as const, error: "This check-in was started with different details. Restore your original details and select Complete check-in again, or ask an event administrator to check your attendance." }
+      case "row_occupied":
+        return { success: false as const, error: "Your assigned spreadsheet row is already in use. Ask an event administrator to check your attendance." }
+      case "sheet_unavailable":
+        return { success: false as const, error: "The check-in spreadsheet is temporarily unavailable. Keep the same details and select Complete check-in again in a moment." }
+      default:
+        return { success: false as const, error: QUORUM_CHECK_IN_UNCONFIRMED }
+    }
   }
 }

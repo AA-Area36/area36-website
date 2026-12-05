@@ -51,6 +51,18 @@ export const SERVICE_POSITION_OPTIONS: ReadonlyArray<{
   { value: "other", label: "Other" },
 ]
 
+export const QUORUM_AREA_OFFICES = [
+  { value: "chair", label: "Area Chair" },
+  { value: "alternate-chair", label: "Alternate Area Chair" },
+  { value: "delegate", label: "Delegate" },
+  { value: "alternate-delegate", label: "Alternate Delegate" },
+  { value: "secretary", label: "Secretary" },
+  { value: "treasurer", label: "Treasurer" },
+  { value: "other", label: "Other Area offices" },
+] as const
+
+export type QuorumAreaOffice = (typeof QUORUM_AREA_OFFICES)[number]["value"]
+
 export const NEWSLETTER_DELIVERIES = ["email", "postal_mail", "both", "neither"] as const
 
 export type NewsletterDelivery = (typeof NEWSLETTER_DELIVERIES)[number]

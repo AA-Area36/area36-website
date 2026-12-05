@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { getSession, type A36Session } from "@/lib/auth"
-import { getQuorumAdminRows, getQuorumCountingRows, getQuorumEventByKey } from "@/lib/quorum/google"
+import { getQuorumAdminRows, getQuorumEventByKey } from "@/lib/quorum/google"
 import type { QuorumAdminRow, QuorumEvent } from "@/lib/quorum/types"
 import { GET, PATCH } from "./route"
 
@@ -13,7 +13,6 @@ vi.mock("@/lib/auth/rbac", async (importOriginal) => ({
 vi.mock("@/lib/quorum/google", () => ({
   applyQuorumCorrection: vi.fn(),
   getQuorumAdminRows: vi.fn(),
-  getQuorumCountingRows: vi.fn(),
   getQuorumEventByKey: vi.fn(),
 }))
 
@@ -79,21 +78,19 @@ describe("Area admin quorum attendance", () => {
     const response = await GET(request, context)
     expect(response.status).toBe(401)
     expect(response.headers.get("Cache-Control")).toContain("no-store")
-    expect(await response.json()).not.toHaveProperty("breakdown")
+    expect(await response.json()).not.toHaveProperty("rows")
     expect((await PATCH(new Request(request, { method: "PATCH" }), context)).status).toBe(401)
     expect(getQuorumEventByKey).not.toHaveBeenCalled()
   })
 
-  it("breaks down the classified roster without counting excluded submissions", async () => {
-    vi.mocked(getQuorumAdminRows).mockResolvedValue([
-      attendee("primary"),
-      attendee("alternate", { servicePosition: "alt_gsr", isAlternate: true, adminVotingOverride: "voting" }),
-      attendee("duplicate", { counted: false }),
-      attendee("dcm", { servicePosition: "dcm", seatKey: "dcm:4" }),
-      attendee("chair", { servicePosition: "area_officer", positionDetail: "Area 36 Chairperson", seatKey: "area-officer:area-chair" }),
-      attendee("chair-alt", { servicePosition: "area_officer", positionDetail: "Chair", seatKey: "area-officer:area-chair", isAlternate: true }),
-      attendee("committee-chair", { servicePosition: "area_committee_chair", positionDetail: "Archives", seatKey: "area-chair:archives" }),
-    ])
+  it("returns classified check-ins with abbreviated names and entered positions", async () => {
+    const chair = attendee("chair", {
+      name: "Jamie Ann O’Rourke Jr.",
+      servicePosition: "area_officer",
+      positionDetail: "Area 36 Chairperson",
+      seatKey: "area-officer:area-chair",
+    })
+    vi.mocked(getQuorumAdminRows).mockResolvedValue([chair, attendee("excluded", { counted: false })])
 
     const response = await GET(request, context)
     expect(response.status).toBe(200)
@@ -102,32 +99,31 @@ describe("Area admin quorum attendance", () => {
     expect(data).toMatchObject({
       closed: false,
       canEdit: true,
-      breakdown: {
-        positions: {
-          gsr: { voting: 0, nonVoting: 1, total: 1 },
-          alt_gsr: { voting: 1, nonVoting: 0, total: 1 },
-          dcm: { voting: 1, nonVoting: 0, total: 1 },
-          area_officer: { voting: 1, nonVoting: 1, total: 2 },
-          area_committee_chair: { voting: 1, nonVoting: 0, total: 1 },
+      rows: [
+        {
+          displayName: "Jamie O.",
+          servicePosition: "area_officer",
+          positionDetail: "Area 36 Chairperson",
+          hasVotingSeat: true,
+          effectiveClassification: "voting",
         },
-        areaOffices: [{ label: "Area Chair", counts: { voting: 1, nonVoting: 1, total: 2 } }],
-        totals: { voting: 4, nonVoting: 2, total: 6 },
-      },
+        { displayName: "Test A.", counted: false },
+      ],
     })
-    expect(data).toHaveProperty("rows.length", 7)
+    const body = JSON.stringify(data)
+    for (const privateField of [chair.name, chair.email, chair.streetAddress, chair.phone, chair.seatKey]) {
+      expect(body).not.toContain(privateField)
+    }
+    expect(data).not.toHaveProperty("breakdown")
   })
 
-  it("returns final counts for a closed event using only the counting columns", async () => {
-    const { submissionId, submittedAt, servicePosition, positionDetail, isAlternate, seatKey, adminVotingOverride, counted } = attendee("final")
-    vi.mocked(getQuorumCountingRows).mockResolvedValue([{ submissionId, submittedAt, servicePosition, positionDetail, isAlternate, seatKey, adminVotingOverride, counted }])
+  it("returns an abbreviated read-only roster for a closed event", async () => {
+    vi.mocked(getQuorumAdminRows).mockResolvedValue([attendee("final")])
     vi.mocked(getQuorumEventByKey).mockResolvedValue({ ...event, status: "closed" })
 
     const response = await GET(request, context)
-    const data = await response.json()
     expect(response.status).toBe(200)
     expect(response.headers.get("Cache-Control")).toContain("private, no-store")
-    expect(data).toMatchObject({ closed: true, breakdown: { totals: { voting: 1, nonVoting: 0, total: 1 } } })
-    expect(data).not.toHaveProperty("rows")
-    expect(getQuorumAdminRows).not.toHaveBeenCalled()
+    expect(await response.json()).toMatchObject({ closed: true, canEdit: false, rows: [{ displayName: "Test A." }] })
   })
 })

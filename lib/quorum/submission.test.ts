@@ -32,6 +32,7 @@ describe("Sheets check-in reconciliation", () => {
   let database: ReturnType<typeof createSqliteD1>
   let rows: Map<number, SheetCell[]>
   let initialIdentityCount: number
+  let identityFailures: number
   let rowCount: number
   let losePutResponse: boolean
   let operations: string[]
@@ -42,6 +43,7 @@ describe("Sheets check-in reconciliation", () => {
     mocks.getDb.mockResolvedValue({ $client: database.client })
     rows = new Map([[1, ["Submission ID"]]])
     initialIdentityCount = 1
+    identityFailures = 0
     rowCount = 1000
     losePutResponse = false
     operations = []
@@ -50,6 +52,10 @@ describe("Sheets check-in reconciliation", () => {
       const path = decodeURIComponent(parsed.pathname)
       const method = init.method ?? "GET"
       if (path.endsWith(`/values/${QUORUM_SUBMISSIONS_TAB}!A:A`)) {
+        if (identityFailures > 0) {
+          identityFailures--
+          return new Response(null, { status: 503 })
+        }
         const occupied = Math.max(initialIdentityCount, ...[...rows].filter(([, cells]) => cells[0]).map(([row]) => row))
         return Response.json({ values: Array.from({ length: occupied }, (_, index) => [rows.get(index + 1)?.[0] ?? "existing-id"]) })
       }
@@ -85,6 +91,20 @@ describe("Sheets check-in reconciliation", () => {
   afterEach(() => {
     database.sqlite.close()
     vi.unstubAllGlobals()
+  })
+
+  it("retries the failed Sheets identity read and saves exactly one check-in", async () => {
+    identityFailures = 1
+    await appendQuorumSubmission(input)
+    expect(operations).toEqual(["GET:2", "PUT:2"])
+    expect(rows.get(2)?.[0]).toBe(input.submissionId)
+  })
+
+  it("identifies a persistent Sheets outage before reserving or writing attendance", async () => {
+    identityFailures = 2
+    await expect(appendQuorumSubmission(input)).rejects.toMatchObject({ code: "sheet_unavailable", upstreamStatus: 503 })
+    expect(operations).toEqual([])
+    expect(database.sqlite.prepare("SELECT count(*) AS count FROM quorum_submission_reservations").get()?.count).toBe(0)
   })
 
   it("reconciles a committed PUT with a lost response without another write or attendee row", async () => {

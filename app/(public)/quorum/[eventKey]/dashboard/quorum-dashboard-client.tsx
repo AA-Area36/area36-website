@@ -1,11 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { Check, Clock3, Radio, ShieldCheck, Users, Vote } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import type { PublicQuorumEvent, QuorumSummary } from "@/lib/quorum/types"
+import { QUORUM_AREA_OFFICES, SERVICE_POSITION_OPTIONS } from "@/lib/quorum/constants"
+import type { PublicQuorumEvent, QuorumAttendanceCounts, QuorumSummary } from "@/lib/quorum/types"
 import { QuorumAdminPanel } from "./quorum-admin-panel"
 
 export function QuorumDashboardClient({ event, initialSummary, canViewAttendance }: {
@@ -70,7 +71,7 @@ export function QuorumDashboardClient({ event, initialSummary, canViewAttendance
           </div>
           <div className="flex flex-wrap gap-2">
             {summary.status === "open" && <Button asChild variant="outline"><Link href={`/quorum/${event.eventKey}`}>Open check-in form</Link></Button>}
-            {canViewAttendance && <Button asChild variant="outline"><a href="#quorum-attendance"><ShieldCheck className="h-4 w-4" />Admin attendance</a></Button>}
+            {canViewAttendance && <Button asChild variant="outline"><a href="#quorum-roster"><ShieldCheck className="h-4 w-4" />Admin attendee list</a></Button>}
           </div>
         </div>
       </section>
@@ -103,8 +104,73 @@ export function QuorumDashboardClient({ event, initialSummary, canViewAttendance
         </div>
       </section>
 
+      <AttendanceBreakdown summary={summary} />
       {canViewAttendance && <QuorumAdminPanel key={event.eventKey} eventKey={event.eventKey} eventStatus={summary.status} />}
     </div>
+  )
+}
+
+const zeroCounts = { voting: 0, nonVoting: 0, total: 0 }
+
+function AttendanceBreakdown({ summary }: { summary: QuorumSummary }) {
+  const { breakdown } = summary
+  if (!breakdown) return null
+
+  return (
+    <section id="quorum-attendance" aria-labelledby="quorum-breakdown-heading" className="mx-auto mt-8 max-w-7xl scroll-mt-24 px-4 sm:px-6 lg:px-8">
+      <div className="rounded-2xl border bg-card p-5 sm:p-6">
+        <h2 id="quorum-breakdown-heading" className="text-xl font-semibold">{summary.status === "closed" ? "Final attendance by service position" : "Attendance by service position"}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Area office counts are included in the Area Officer total.</p>
+        <div className="mt-4 overflow-x-auto rounded-xl border">
+          <table aria-labelledby="quorum-breakdown-heading" className="w-full text-sm">
+            <thead className="border-b bg-muted/50 text-muted-foreground">
+              <tr>
+                <th scope="col" className="px-3 py-3 text-left sm:px-4">Service position</th>
+                <th scope="col" className="px-2 py-3 text-right sm:px-4">Voting</th>
+                <th scope="col" className="px-2 py-3 text-right whitespace-nowrap sm:px-4">Non-voting</th>
+                <th scope="col" className="px-3 py-3 text-right sm:px-4">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {SERVICE_POSITION_OPTIONS.map(({ value, label }) => (
+                <Fragment key={value}>
+                  <tr>
+                    <th scope="row" className="px-3 py-2.5 text-left font-medium sm:px-4">{label}</th>
+                    <AttendanceCountCells counts={breakdown.positions[value] ?? zeroCounts} />
+                  </tr>
+                  {value === "area_officer" && QUORUM_AREA_OFFICES.map((office) => {
+                    const counts = breakdown.areaOffices[office.value]
+                    if (!counts && office.value !== "chair") return null
+                    return (
+                      <tr key={office.value} className="bg-muted/20 text-muted-foreground">
+                        <th scope="row" className="py-2 pl-6 pr-2 text-left font-normal sm:pl-8">{office.label}</th>
+                        <AttendanceCountCells counts={counts ?? zeroCounts} />
+                      </tr>
+                    )
+                  })}
+                </Fragment>
+              ))}
+            </tbody>
+            <tfoot className="border-t bg-muted/50 font-semibold">
+              <tr>
+                <th scope="row" className="px-3 py-3 text-left sm:px-4">Total present</th>
+                <AttendanceCountCells counts={summary} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function AttendanceCountCells({ counts }: { counts: QuorumAttendanceCounts }) {
+  return (
+    <>
+      <td className="px-2 text-right tabular-nums sm:px-4">{counts.voting}</td>
+      <td className="px-2 text-right tabular-nums sm:px-4">{counts.nonVoting}</td>
+      <td className="px-3 text-right font-semibold tabular-nums sm:px-4">{counts.total}</td>
+    </>
   )
 }
 

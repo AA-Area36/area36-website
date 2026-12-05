@@ -1,5 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare"
 import { getDb } from "@/lib/db"
+import { QuorumCheckInError } from "./check-in-errors"
 import { hashQuorumPayload, reserveQuorumRow } from "./idempotency"
 import { clearGoogleServiceAccountToken, getGoogleServiceAccountAccessToken } from "@/lib/google/delegated-auth"
 import { getGoogleServiceAccountCredentials } from "@/lib/google/sheets"
@@ -36,7 +37,10 @@ const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/drive"]
 const REQUEST_TIMEOUT_MS = 12_000
 
 class GoogleResponseError extends Error {
-  constructor(readonly status: number) { super(`Google API request failed: ${status}`) }
+  constructor(readonly status: number) {
+    super(`Google API request failed: ${status}`)
+    this.name = "GoogleResponseError"
+  }
 }
 
 type QuorumGoogleConfig = {
@@ -432,6 +436,23 @@ export async function closeQuorumEvent(eventKey: string): Promise<void> {
   )
 }
 
+async function readSheetForCheckIn<T>(url: string): Promise<T> {
+  try {
+    return await googleRequest<T>(url)
+  } catch (error) {
+    if (!(error instanceof GoogleResponseError) || (error.status !== 429 && error.status < 500)) throw error
+  }
+
+  // Retry a transient read failure once. Writes still reconcile through the reserved row.
+  await new Promise((resolve) => setTimeout(resolve, 1_000 + Math.random() * 500))
+  try {
+    return await googleRequest<T>(url)
+  } catch (error) {
+    if (!(error instanceof GoogleResponseError)) throw error
+    throw new QuorumCheckInError("sheet_unavailable", "Check-in sheet read failed after a retry", error.status)
+  }
+}
+
 export async function appendQuorumSubmission(input: {
   event: QuorumEvent
   submissionId: string
@@ -444,12 +465,12 @@ export async function appendQuorumSubmission(input: {
   const registration = { ...input.registration, recaptchaToken: undefined }
   const payloadHash = await hashQuorumPayload(registration)
   const identityRange = encodeURIComponent(`${QUORUM_SUBMISSIONS_TAB}!A:A`)
-  const identities = await googleRequest<{ values?: SheetValue[][] }>(`${SHEETS_API}/spreadsheets/${encodeURIComponent(input.event.spreadsheetId)}/values/${identityRange}`)
+  const identities = await readSheetForCheckIn<{ values?: SheetValue[][] }>(`${SHEETS_API}/spreadsheets/${encodeURIComponent(input.event.spreadsheetId)}/values/${identityRange}`)
   const reservation = await reserveQuorumRow(db.$client, {
     eventKey: input.event.eventKey, submissionId: input.submissionId, payloadHash,
     occupiedRows: identities.values?.length ?? 1, submittedAt: input.submittedAt,
   })
-  const spreadsheet = await googleRequest<{ sheets?: { properties: { sheetId: number; title: string; gridProperties: { rowCount: number } } }[] }>(`${SHEETS_API}/spreadsheets/${encodeURIComponent(input.event.spreadsheetId)}?fields=sheets.properties`)
+  const spreadsheet = await readSheetForCheckIn<{ sheets?: { properties: { sheetId: number; title: string; gridProperties: { rowCount: number } } }[] }>(`${SHEETS_API}/spreadsheets/${encodeURIComponent(input.event.spreadsheetId)}?fields=sheets.properties`)
   const sheet = spreadsheet.sheets?.find(sheet => sheet.properties.title === QUORUM_SUBMISSIONS_TAB)
   if (!sheet) throw new Error("Check-in sheet is unavailable")
   if (sheet.properties.gridProperties.rowCount < reservation.rowNumber) {
@@ -460,11 +481,13 @@ export async function appendQuorumSubmission(input: {
     })
   }
   const reservedRange = encodeURIComponent(`${QUORUM_SUBMISSIONS_TAB}!A${reservation.rowNumber}:V${reservation.rowNumber}`)
-  const reservedValues = await googleRequest<{ values?: SheetValue[][] }>(`${SHEETS_API}/spreadsheets/${encodeURIComponent(input.event.spreadsheetId)}/values/${reservedRange}`)
+  const reservedValues = await readSheetForCheckIn<{ values?: SheetValue[][] }>(`${SHEETS_API}/spreadsheets/${encodeURIComponent(input.event.spreadsheetId)}/values/${reservedRange}`)
   const occupiedRow = reservedValues.values?.[0] ?? []
   const occupied = occupiedRow[0]
   if (occupied === input.submissionId) return // Preserve later admin corrections on retries.
-  if (occupiedRow.some(value => value !== "" && value !== null)) throw new Error("Reserved check-in row was edited. Ask an administrator for help.")
+  if (occupiedRow.some(value => value !== "" && value !== null)) {
+    throw new QuorumCheckInError("row_occupied", "Reserved check-in row was edited")
+  }
   const row: SheetValue[] = [
     input.submissionId,
     reservation.submittedAt,

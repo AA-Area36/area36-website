@@ -68,12 +68,16 @@ describe("quorum dashboard attendance", () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it("renders the public quorum total without requesting attendance for signed-out visitors", async () => {
+  it("renders role counts without requesting the roster for signed-out visitors", async () => {
     vi.mocked(getSession).mockResolvedValue(null)
     render(await QuorumDashboardPage(context))
 
     expect(screen.getByText("Quorum has been met")).toBeVisible()
-    expect(screen.queryByRole("link", { name: "Admin attendance" })).not.toBeInTheDocument()
+    const breakdown = screen.getByRole("table", { name: "Attendance by service position" })
+    const chair = within(breakdown).getByRole("rowheader", { name: "Area Chair" }).closest("tr")!
+    expect(within(chair).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["1", "0", "1"])
+    expect(screen.queryByRole("link", { name: "Admin attendee list" })).not.toBeInTheDocument()
+    expect(screen.queryByText("Test A.")).not.toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
 
@@ -81,27 +85,29 @@ describe("quorum dashboard attendance", () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }))
     render(await QuorumDashboardPage(context))
 
-    expect(screen.getByRole("link", { name: "Admin attendance" })).toHaveAttribute("href", "#quorum-attendance")
+    expect(screen.getByRole("link", { name: "Admin attendee list" })).toHaveAttribute("href", "#quorum-roster")
     await screen.findByText("Could not refresh attendance. Try refreshing again.")
     fireEvent.click(screen.getByRole("button", { name: "Refresh attendance" }))
-    const breakdown = await screen.findByRole("table", { name: "Attendance by service position" })
-    const chair = within(breakdown).getByRole("rowheader", { name: "Area Chair" }).closest("tr")!
-    expect(within(chair).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["1", "0", "1"])
-    expect(screen.getByText(row.name)).toBeVisible()
+    const roster = await screen.findByRole("table", { name: "Admin attendee list" })
+    expect(within(roster).getByText("Test A.")).toBeVisible()
+    expect(within(roster).getByText("Area Chairperson")).toBeVisible()
+    expect(screen.queryByText(row.name)).not.toBeInTheDocument()
 
     vi.mocked(getSession).mockResolvedValue(null)
     fireEvent.click(screen.getByRole("button", { name: "Refresh attendance" }))
     await screen.findByText("Sign in with an Area admin account to view attendance.")
-    expect(breakdown).not.toBeInTheDocument()
-    expect(screen.queryByText(row.name)).not.toBeInTheDocument()
+    expect(roster).not.toBeInTheDocument()
+    expect(screen.queryByText("Test A.")).not.toBeInTheDocument()
+    expect(screen.getByRole("table", { name: "Attendance by service position" })).toBeVisible()
   })
 
-  it("shows final counts and the archive link for closed events", async () => {
+  it("shows final counts and a read-only admin roster for closed events", async () => {
     vi.mocked(getQuorumEventByKey).mockResolvedValue({ ...event, status: "closed" })
     render(await QuorumDashboardPage(context))
 
     expect(await screen.findByRole("table", { name: "Final attendance by service position" })).toBeVisible()
-    expect(screen.getByRole("link", { name: "Find the event in Quorum admin" })).toHaveAttribute("href", "/admin/quorum")
-    expect(screen.queryByText(row.name)).not.toBeInTheDocument()
+    const roster = await screen.findByRole("table", { name: "Admin attendee list" })
+    expect(within(roster).getByText("Test A.")).toBeVisible()
+    expect(within(roster).queryByRole("button", { name: /Correct/ })).not.toBeInTheDocument()
   })
 })

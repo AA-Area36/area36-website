@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { districtOptions } from "@/lib/constants/districts"
+import { QUORUM_CHECK_IN_UNCONFIRMED } from "@/lib/quorum/check-in-errors"
 import { NEWSLETTER_DELIVERY_OPTIONS, SERVICE_POSITION_OPTIONS } from "@/lib/quorum/constants"
 import type { PublicQuorumEvent } from "@/lib/quorum/types"
 import { quorumRegistrationSchema, type QuorumRegistrationInput } from "@/lib/schemas/quorum"
@@ -98,7 +99,11 @@ export function QuorumCheckInClient({ event }: { event: PublicQuorumEvent }) {
           setSubmitError("Security verification is still loading. Please try again.")
           return
         }
-        const token = await executeRecaptcha("quorum_check_in")
+        const token = await executeRecaptcha("quorum_check_in").catch(() => null)
+        if (!token) {
+          setSubmitError("Security verification couldn’t start. Select Complete check-in again in a moment.")
+          return
+        }
         form.setValue("recaptchaToken", token)
         await form.handleSubmit(async (data) => {
           if (!attemptId.current) {
@@ -120,7 +125,7 @@ export function QuorumCheckInClient({ event }: { event: PublicQuorumEvent }) {
           }
         }, focusErrors)()
       } catch {
-        setSubmitError("We could not save your check-in. Please try again.")
+        setSubmitError(QUORUM_CHECK_IN_UNCONFIRMED)
       } finally {
         submissionInFlight.current = false
       }

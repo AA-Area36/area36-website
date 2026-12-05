@@ -5,9 +5,9 @@ import { requireQuorumDashboardSession } from "@/lib/auth/guards"
 import { checkRateLimit } from "@/lib/security/rate-limit"
 import { isSameOriginRequest } from "@/lib/security/same-origin"
 import { quorumCorrectionSchema } from "@/lib/schemas/quorum"
-import { buildQuorumAttendanceBreakdown } from "@/lib/quorum/attendance"
+import { toQuorumRosterRow } from "@/lib/quorum/attendance"
 import { classifyQuorumRows } from "@/lib/quorum/classification"
-import { applyQuorumCorrection, getQuorumAdminRows, getQuorumCountingRows, getQuorumEventByKey } from "@/lib/quorum/google"
+import { applyQuorumCorrection, getQuorumAdminRows, getQuorumEventByKey } from "@/lib/quorum/google"
 import type { QuorumDashboardAttendance } from "@/lib/quorum/types"
 
 type RouteContext = { params: Promise<{ eventKey: string }> }
@@ -28,16 +28,10 @@ export async function GET(_request: Request, { params }: RouteContext) {
   try {
     const event = await getQuorumEventByKey(eventKey)
     if (!event) return createApiErrorResponse({ message: "Quorum event not found.", requestId, status: 404 })
-    if (event.status === "closed") {
-      const counts = classifyQuorumRows(await getQuorumCountingRows(event.spreadsheetId))
-      return NextResponse.json<QuorumDashboardAttendance>(
-        { closed: true, breakdown: buildQuorumAttendanceBreakdown(counts) },
-        { headers: noStoreHeaders(requestId) },
-      )
-    }
-    const counts = classifyQuorumRows(await getQuorumAdminRows(event.spreadsheetId))
+    const closed = event.status === "closed"
+    const { rows } = classifyQuorumRows(await getQuorumAdminRows(event.spreadsheetId))
     return NextResponse.json<QuorumDashboardAttendance>(
-      { closed: false, canEdit: true, rows: counts.rows, breakdown: buildQuorumAttendanceBreakdown(counts) },
+      { closed, canEdit: !closed, rows: rows.map(toQuorumRosterRow) },
       { headers: noStoreHeaders(requestId) },
     )
   } catch (error) {

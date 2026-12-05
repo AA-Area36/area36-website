@@ -26,6 +26,7 @@ export default async function QuorumDashboardPage({ params }: PageProps) {
       quorumMet: false,
       status: event.status,
       updatedAt: new Date().toISOString(),
+      breakdown: { positions: {}, areaOffices: {} },
     })),
     requireQuorumDashboardSession().catch(() => null),
   ])

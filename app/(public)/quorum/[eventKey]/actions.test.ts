@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { QuorumCheckInError } from "@/lib/quorum/check-in-errors"
 import type { QuorumRegistrationInput } from "@/lib/schemas/quorum"
 import type { QuorumEvent } from "@/lib/quorum/types"
 
@@ -115,13 +116,23 @@ describe("Quorum check-in side effects", () => {
     expect(mocks.invalidateEdgeCache).not.toHaveBeenCalled()
   })
 
-  it("returns a generic failure and does not invalidate the cache when the append rejects", async () => {
+  it("explains an unconfirmed save and does not invalidate the cache when the append rejects", async () => {
     mocks.appendQuorumSubmission.mockRejectedValue(new Error("internal sheet detail"))
     const result = await submitQuorumRegistration(event.eventKey, registration, "attempt12345678901")
-    expect(result).toMatchObject({ success: false })
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining("Keep the same details") })
     expect(JSON.stringify(result)).not.toContain("internal sheet detail")
     expect(mocks.appendQuorumSubmission).toHaveBeenCalledOnce()
     expect(mocks.invalidateEdgeCache).not.toHaveBeenCalled()
+  })
+
+  it("tells the attendee if the spreadsheet is temporarily unavailable", async () => {
+    mocks.appendQuorumSubmission.mockRejectedValue(new QuorumCheckInError("sheet_unavailable", "internal sheet detail", 503))
+    await expect(submitQuorumRegistration(event.eventKey, registration, "attempt12345678901"))
+      .resolves.toMatchObject({ success: false, error: expect.stringContaining("spreadsheet is temporarily unavailable") })
+    expect(console.error).toHaveBeenCalledWith("Quorum check-in failed", expect.objectContaining({
+      code: "sheet_unavailable",
+      upstreamStatus: 503,
+    }))
   })
 
   it("appends one normalized alternate and invalidates only that event summary afterward", async () => {

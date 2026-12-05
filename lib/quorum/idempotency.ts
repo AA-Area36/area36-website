@@ -1,3 +1,5 @@
+import { QuorumCheckInError } from "./check-in-errors"
+
 export async function hashQuorumPayload(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)))
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")
@@ -15,6 +17,9 @@ export async function reserveQuorumRow(db: D1Database, input: {
   const row = await db.prepare(`SELECT payload_hash AS payloadHash, row_number AS rowNumber, submitted_at AS submittedAt
     FROM quorum_submission_reservations WHERE event_key = ? AND submission_id = ?`)
     .bind(input.eventKey, input.submissionId).first<{ payloadHash: string; rowNumber: number; submittedAt: string }>()
-  if (!row || row.payloadHash !== input.payloadHash) throw new Error("Check-in attempt does not match its original details. Contact an administrator.")
+  if (!row) throw new Error("Check-in reservation could not be read")
+  if (row.payloadHash !== input.payloadHash) {
+    throw new QuorumCheckInError("details_changed", "Check-in attempt does not match its original details")
+  }
   return row
 }
