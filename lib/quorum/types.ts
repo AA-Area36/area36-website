@@ -89,6 +89,7 @@ export type QuorumRosterRow = Pick<
   "counted" | "effectiveClassification" | "conflict"
 > & {
   displayName: string
+  district: string
   hasVotingSeat: boolean
   hasVotingOverride: boolean
 }

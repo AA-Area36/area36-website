@@ -121,7 +121,7 @@ describe("Area admin quorum attendance", () => {
         totals: { voting: 1, nonVoting: 0, total: 1 },
       },
       rows: [
-        { name: "Jamie O.", district: "", homeGroup: "", email: "", seatKey: true, adminVotingOverride: false },
+        { name: "Jamie O.", district: "4", homeGroup: "", email: "", seatKey: true, adminVotingOverride: false },
         { name: "Test A." },
       ],
     })
@@ -134,6 +134,6 @@ describe("Area admin quorum attendance", () => {
     const response = await GET(request, context)
     expect(response.status).toBe(200)
     expect(response.headers.get("Cache-Control")).toContain("private, no-store")
-    expect(await response.json()).toMatchObject({ closed: true, canEdit: false, rows: [{ displayName: "Test A." }] })
+    expect(await response.json()).toMatchObject({ closed: true, canEdit: false, rows: [{ displayName: "Test A.", district: "4" }] })
   })
 })

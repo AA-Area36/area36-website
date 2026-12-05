@@ -43,6 +43,7 @@ export function toQuorumRosterRow(row: ClassifiedQuorumRow<QuorumAdminRow>): Quo
     submissionId: row.submissionId,
     submittedAt: row.submittedAt,
     displayName,
+    district: row.district.trim(),
     servicePosition: row.servicePosition,
     positionDetail: row.positionDetail,
     isAlternate: row.isAlternate,

@@ -51,7 +51,6 @@ export async function GET(_request: Request, { params }: RouteContext) {
         rows: roster.rows.map((row) => ({
           ...row,
           name: row.displayName,
-          district: "",
           homeGroup: "",
           email: "",
           seatKey: row.hasVotingSeat,

@@ -108,15 +108,16 @@ describe("quorum dashboard attendance", () => {
     expect(await screen.findByRole("table", { name: "Final attendance by service position" })).toBeVisible()
     const roster = await screen.findByRole("table", { name: "Admin attendee list" })
     expect(within(roster).getByText("Test A.")).toBeVisible()
+    expect(within(roster).getByRole("cell", { name: "District 4" })).toBeVisible()
     expect(within(roster).queryByRole("button", { name: /Correct/ })).not.toBeInTheDocument()
   })
 
   it("groups the searchable admin list by service position on demand", async () => {
     const gsr = { ...row, servicePosition: "gsr" as const, positionDetail: "" }
     vi.mocked(getQuorumAdminRows).mockResolvedValue([
-      { ...gsr, submissionId: "first", name: "Riley Green", seatKey: "gsr:4:morning" },
+      { ...gsr, submissionId: "first", name: "Riley Green", district: "12", seatKey: "gsr:12:morning" },
       row,
-      { ...gsr, submissionId: "second", name: "Drew Gray", seatKey: "gsr:4:evening" },
+      { ...gsr, submissionId: "second", name: "Drew Gray", district: "dont_know", seatKey: "gsr:dont-know:evening" },
     ])
     render(await QuorumDashboardPage(context))
     const roster = await screen.findByRole("table", { name: "Admin attendee list" })
@@ -130,8 +131,15 @@ describe("quorum dashboard attendance", () => {
     const gsrGroup = roster.querySelector("tbody")!
     expect(within(gsrGroup).getByText("Riley G.")).toBeVisible()
     expect(within(gsrGroup).getByText("Drew G.")).toBeVisible()
+    expect(within(gsrGroup).getByText("Don’t know")).toBeVisible()
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Search attendees" }), { target: { value: "Chairperson" } })
+    const search = screen.getByRole("textbox", { name: "Search attendees" })
+    fireEvent.change(search, { target: { value: "District 12" } })
+    expect(groupLabels()).toEqual(["GSR"])
+    expect(within(roster).getByText("Riley G.")).toBeVisible()
+    expect(within(roster).queryByText("Drew G.")).not.toBeInTheDocument()
+
+    fireEvent.change(search, { target: { value: "Chairperson" } })
     expect(groupLabels()).toEqual(["Area Officer"])
     expect(within(roster).getByText("Test A.")).toBeVisible()
     fireEvent.click(button)
