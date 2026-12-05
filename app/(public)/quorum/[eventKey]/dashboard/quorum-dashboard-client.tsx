@@ -9,6 +9,14 @@ import { QUORUM_AREA_OFFICES, SERVICE_POSITION_OPTIONS } from "@/lib/quorum/cons
 import type { PublicQuorumEvent, QuorumAttendanceCounts, QuorumSummary } from "@/lib/quorum/types"
 import { QuorumAdminPanel } from "./quorum-admin-panel"
 
+const updateTimeFormat = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+  timeZone: "America/Chicago",
+  timeZoneName: "short",
+})
+
 export function QuorumDashboardClient({ event, initialSummary, canViewAttendance }: {
   event: PublicQuorumEvent
   initialSummary: QuorumSummary
@@ -84,7 +92,7 @@ export function QuorumDashboardClient({ event, initialSummary, canViewAttendance
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15"><Vote className="h-5 w-5" /></div>
                 <div><p className="text-sm font-medium opacity-80">Quorum status</p><p className="text-xl font-semibold">{summary.quorumMet ? "Quorum has been met" : `${Math.max(summary.target - summary.voting, 0)} more voting member${summary.target - summary.voting === 1 ? "" : "s"} needed`}</p></div>
               </div>
-              <div className="text-sm opacity-80"><Clock3 className="mr-1.5 inline h-4 w-4" />Updated {new Date(summary.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}</div>
+              <div className="text-sm opacity-80"><Clock3 className="mr-1.5 inline h-4 w-4" />Updated {updateTimeFormat.format(new Date(summary.updatedAt))}</div>
             </div>
           </div>
 

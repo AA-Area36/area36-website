@@ -110,4 +110,33 @@ describe("quorum dashboard attendance", () => {
     expect(within(roster).getByText("Test A.")).toBeVisible()
     expect(within(roster).queryByRole("button", { name: /Correct/ })).not.toBeInTheDocument()
   })
+
+  it("groups the searchable admin list by service position on demand", async () => {
+    const gsr = { ...row, servicePosition: "gsr" as const, positionDetail: "" }
+    vi.mocked(getQuorumAdminRows).mockResolvedValue([
+      { ...gsr, submissionId: "first", name: "Riley Green", seatKey: "gsr:4:morning" },
+      row,
+      { ...gsr, submissionId: "second", name: "Drew Gray", seatKey: "gsr:4:evening" },
+    ])
+    render(await QuorumDashboardPage(context))
+    const roster = await screen.findByRole("table", { name: "Admin attendee list" })
+    const button = screen.getByRole("button", { name: "Group by position" })
+    const groupLabels = () => Array.from(roster.querySelectorAll('th[scope="rowgroup"]'), (heading) => heading.textContent)
+
+    expect(groupLabels()).toEqual([])
+    fireEvent.click(button)
+    expect(button).toHaveAttribute("aria-pressed", "true")
+    expect(groupLabels()).toEqual(["GSR", "Area Officer"])
+    const gsrGroup = roster.querySelector("tbody")!
+    expect(within(gsrGroup).getByText("Riley G.")).toBeVisible()
+    expect(within(gsrGroup).getByText("Drew G.")).toBeVisible()
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search attendees" }), { target: { value: "Chairperson" } })
+    expect(groupLabels()).toEqual(["Area Officer"])
+    expect(within(roster).getByText("Test A.")).toBeVisible()
+    fireEvent.click(button)
+    expect(button).toHaveAttribute("aria-pressed", "false")
+    expect(groupLabels()).toEqual([])
+    expect(within(roster).getByText("Test A.")).toBeVisible()
+  })
 })

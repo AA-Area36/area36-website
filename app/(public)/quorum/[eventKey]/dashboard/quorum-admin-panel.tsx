@@ -19,6 +19,7 @@ const positionLabels = new Map(SERVICE_POSITION_OPTIONS.map((item) => [item.valu
 export function QuorumAdminPanel({ eventKey, eventStatus }: { eventKey: string; eventStatus: QuorumEventStatus }) {
   const [attendance, setAttendance] = useState<QuorumDashboardAttendance | null>(null)
   const [query, setQuery] = useState("")
+  const [groupByPosition, setGroupByPosition] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [accessDenied, setAccessDenied] = useState(false)
   const [correction, setCorrection] = useState<{ row: QuorumRosterRow; action: CorrectionAction } | null>(null)
@@ -77,6 +78,22 @@ export function QuorumAdminPanel({ eventKey, eventStatus }: { eventKey: string; 
     )
   }, [query, rows])
 
+  const groups = useMemo(() => {
+    if (!groupByPosition) return [{ id: "all", label: "", rows: filtered }]
+
+    const byPosition = new Map<QuorumRosterRow["servicePosition"], QuorumRosterRow[]>()
+    for (const row of filtered) {
+      const group = byPosition.get(row.servicePosition)
+      if (group) group.push(row)
+      else byPosition.set(row.servicePosition, [row])
+    }
+
+    return SERVICE_POSITION_OPTIONS.flatMap(({ value, label }) => {
+      const matches = byPosition.get(value)
+      return matches ? [{ id: value, label, rows: matches }] : []
+    })
+  }, [filtered, groupByPosition])
+
   return (
     <section id="quorum-roster" aria-labelledby="quorum-roster-heading" className="mx-auto mt-8 max-w-7xl scroll-mt-24 px-4 sm:px-6 lg:px-8">
       <div className="overflow-hidden rounded-2xl border border-amber-300/40 bg-card shadow-lg shadow-amber-500/5">
@@ -95,11 +112,23 @@ export function QuorumAdminPanel({ eventKey, eventStatus }: { eventKey: string; 
         {!accessDenied && !loadError && !attendance && <p role="status" className="p-5 text-sm text-muted-foreground">Loading attendance…</p>}
         {rows && (
           <>
-            <div className="border-b px-5 py-4 sm:px-6">
-              <div className="relative max-w-md"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search attendees" className="pl-9" placeholder="Search name or position" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+            <div className="flex flex-wrap items-center gap-3 border-b px-5 py-4 sm:px-6">
+              <div className="relative w-full max-w-md sm:w-auto sm:flex-1">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input aria-label="Search attendees" className="pl-9" placeholder="Search name or position" value={query} onChange={(event) => setQuery(event.target.value)} />
+              </div>
+              <Button
+                type="button"
+                variant={groupByPosition ? "secondary" : "outline"}
+                aria-pressed={groupByPosition}
+                aria-controls="quorum-roster-table"
+                onClick={() => setGroupByPosition((enabled) => !enabled)}
+              >
+                Group by position
+              </Button>
             </div>
             <div className="overflow-x-auto">
-              <table aria-labelledby="quorum-roster-heading" className="w-full text-left text-sm">
+              <table id="quorum-roster-table" aria-labelledby="quorum-roster-heading" className="w-full text-left text-sm">
                 <thead className="border-b bg-muted/30 text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th scope="col" className="px-3 py-3 sm:px-5">Attendee</th>
@@ -108,25 +137,34 @@ export function QuorumAdminPanel({ eventKey, eventStatus }: { eventKey: string; 
                     {canEdit && <th scope="col" className="w-12 py-3 pr-2 sm:px-3"><span className="sr-only">Actions</span></th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y">
-                  {filtered.map((row) => (
-                    <tr key={row.submissionId} className={row.counted ? "align-top" : "align-top bg-muted/30 opacity-65"}>
-                      <th scope="row" className="px-3 py-4 text-left font-medium wrap-anywhere sm:px-5">
-                        {row.displayName}
-                        {canEdit && row.submittedAt && <p className="mt-1 text-xs font-normal text-muted-foreground">{new Date(row.submittedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>}
-                      </th>
-                      <td className="px-2 py-4 wrap-anywhere sm:px-4">
-                        <p>{positionLabels.get(row.servicePosition) ?? row.servicePosition}{row.isAlternate && row.servicePosition !== "alt_gsr" && row.servicePosition !== "alt_dcm" ? " · Alternate" : ""}</p>
-                        {row.positionDetail && <p className="mt-1 text-xs text-muted-foreground">{row.positionDetail}</p>}
-                      </td>
-                      <td className="px-2 py-4 sm:px-4"><div className="flex flex-wrap gap-2"><Badge variant={row.effectiveClassification === "voting" && row.counted ? "default" : "secondary"}>{row.counted ? (row.effectiveClassification === "voting" ? "Voting" : "Non-voting") : "Excluded"}</Badge>{row.hasVotingOverride && <Badge variant="outline">Override</Badge>}</div>{row.conflict && <p className="mt-2 flex max-w-xs gap-1.5 text-xs text-amber-700 dark:text-amber-400"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{row.conflict}</p>}</td>
-                      {canEdit && <td className="py-4 pr-2 sm:px-3"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal className="h-4 w-4" /><span className="sr-only">Correct {row.displayName}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => setCorrection({ row, action: row.counted ? "exclude" : "restore" })}>{row.counted ? <><UserRoundX className="mr-2 h-4 w-4" />Exclude duplicate</> : <><CheckCircle2 className="mr-2 h-4 w-4" />Restore submission</>}</DropdownMenuItem>
-                        {row.hasVotingSeat && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setCorrection({ row, action: "make_voting" })}>Make voting representative</DropdownMenuItem><DropdownMenuItem onSelect={() => setCorrection({ row, action: "make_non_voting" })}>Mark non-voting</DropdownMenuItem>{row.hasVotingOverride && <DropdownMenuItem onSelect={() => setCorrection({ row, action: "clear_override" })}>Clear voting override</DropdownMenuItem>}</>}
-                      </DropdownMenuContent></DropdownMenu></td>}
-                    </tr>
-                  ))}
-                </tbody>
+                {groups.map((group) => (
+                  <tbody key={group.id} className="divide-y border-b last:border-b-0">
+                    {groupByPosition && (
+                      <tr>
+                        <th scope="rowgroup" colSpan={canEdit ? 4 : 3} className="bg-muted/60 px-3 py-2.5 text-left font-semibold sm:px-5">
+                          {group.label}
+                        </th>
+                      </tr>
+                    )}
+                    {group.rows.map((row) => (
+                      <tr key={row.submissionId} className={row.counted ? "align-top" : "align-top bg-muted/30 opacity-65"}>
+                        <th scope="row" className="px-3 py-4 text-left font-medium wrap-anywhere sm:px-5">
+                          {row.displayName}
+                          {canEdit && row.submittedAt && <p className="mt-1 text-xs font-normal text-muted-foreground">{new Date(row.submittedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</p>}
+                        </th>
+                        <td className="px-2 py-4 wrap-anywhere sm:px-4">
+                          <p>{positionLabels.get(row.servicePosition) ?? row.servicePosition}{row.isAlternate && row.servicePosition !== "alt_gsr" && row.servicePosition !== "alt_dcm" ? " · Alternate" : ""}</p>
+                          {row.positionDetail && <p className="mt-1 text-xs text-muted-foreground">{row.positionDetail}</p>}
+                        </td>
+                        <td className="px-2 py-4 sm:px-4"><div className="flex flex-wrap gap-2"><Badge variant={row.effectiveClassification === "voting" && row.counted ? "default" : "secondary"}>{row.counted ? (row.effectiveClassification === "voting" ? "Voting" : "Non-voting") : "Excluded"}</Badge>{row.hasVotingOverride && <Badge variant="outline">Override</Badge>}</div>{row.conflict && <p className="mt-2 flex max-w-xs gap-1.5 text-xs text-amber-700 dark:text-amber-400"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{row.conflict}</p>}</td>
+                        {canEdit && <td className="py-4 pr-2 sm:px-3"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon"><MoreHorizontal className="h-4 w-4" /><span className="sr-only">Correct {row.displayName}</span></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => setCorrection({ row, action: row.counted ? "exclude" : "restore" })}>{row.counted ? <><UserRoundX className="mr-2 h-4 w-4" />Exclude duplicate</> : <><CheckCircle2 className="mr-2 h-4 w-4" />Restore submission</>}</DropdownMenuItem>
+                          {row.hasVotingSeat && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setCorrection({ row, action: "make_voting" })}>Make voting representative</DropdownMenuItem><DropdownMenuItem onSelect={() => setCorrection({ row, action: "make_non_voting" })}>Mark non-voting</DropdownMenuItem>{row.hasVotingOverride && <DropdownMenuItem onSelect={() => setCorrection({ row, action: "clear_override" })}>Clear voting override</DropdownMenuItem>}</>}
+                        </DropdownMenuContent></DropdownMenu></td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
               </table>
               {filtered.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{rows.length ? "No attendees match this search." : "No attendees have checked in yet."}</div>}
             </div>

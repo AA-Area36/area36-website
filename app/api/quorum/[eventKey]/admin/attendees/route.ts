@@ -5,8 +5,9 @@ import { requireQuorumDashboardSession } from "@/lib/auth/guards"
 import { checkRateLimit } from "@/lib/security/rate-limit"
 import { isSameOriginRequest } from "@/lib/security/same-origin"
 import { quorumCorrectionSchema } from "@/lib/schemas/quorum"
-import { toQuorumRosterRow } from "@/lib/quorum/attendance"
+import { buildQuorumAttendanceBreakdown, toQuorumRosterRow } from "@/lib/quorum/attendance"
 import { classifyQuorumRows } from "@/lib/quorum/classification"
+import { QUORUM_AREA_OFFICES } from "@/lib/quorum/constants"
 import { applyQuorumCorrection, getQuorumAdminRows, getQuorumEventByKey } from "@/lib/quorum/google"
 import type { QuorumDashboardAttendance } from "@/lib/quorum/types"
 
@@ -29,9 +30,34 @@ export async function GET(_request: Request, { params }: RouteContext) {
     const event = await getQuorumEventByKey(eventKey)
     if (!event) return createApiErrorResponse({ message: "Quorum event not found.", requestId, status: 404 })
     const closed = event.status === "closed"
-    const { rows } = classifyQuorumRows(await getQuorumAdminRows(event.spreadsheetId))
-    return NextResponse.json<QuorumDashboardAttendance>(
-      { closed, canEdit: !closed, rows: rows.map(toQuorumRosterRow) },
+    const { rows, voting, nonVoting, total } = classifyQuorumRows(await getQuorumAdminRows(event.spreadsheetId))
+    const roster: QuorumDashboardAttendance = { closed, canEdit: !closed, rows: rows.map(toQuorumRosterRow) }
+    const { positions, areaOffices } = buildQuorumAttendanceBreakdown(rows)
+
+    // Keep earlier dashboards polling successfully without restoring private fields.
+    return NextResponse.json(
+      {
+        ...roster,
+        breakdown: {
+          positions,
+          areaOffices: QUORUM_AREA_OFFICES.flatMap(({ value, label }) => {
+            const counts = areaOffices[value]
+            return counts || value === "chair"
+              ? [{ id: value, label, counts: counts ?? { voting: 0, nonVoting: 0, total: 0 } }]
+              : []
+          }),
+          totals: { voting, nonVoting, total },
+        },
+        rows: roster.rows.map((row) => ({
+          ...row,
+          name: row.displayName,
+          district: "",
+          homeGroup: "",
+          email: "",
+          seatKey: row.hasVotingSeat,
+          adminVotingOverride: row.hasVotingOverride,
+        })),
+      },
       { headers: noStoreHeaders(requestId) },
     )
   } catch (error) {

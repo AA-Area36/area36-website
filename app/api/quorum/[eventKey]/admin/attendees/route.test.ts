@@ -114,7 +114,17 @@ describe("Area admin quorum attendance", () => {
     for (const privateField of [chair.name, chair.email, chair.streetAddress, chair.phone, chair.seatKey]) {
       expect(body).not.toContain(privateField)
     }
-    expect(data).not.toHaveProperty("breakdown")
+    expect(data).toMatchObject({
+      breakdown: {
+        positions: { area_officer: { voting: 1, nonVoting: 0, total: 1 } },
+        areaOffices: [{ label: "Area Chair", counts: { voting: 1, nonVoting: 0, total: 1 } }],
+        totals: { voting: 1, nonVoting: 0, total: 1 },
+      },
+      rows: [
+        { name: "Jamie O.", district: "", homeGroup: "", email: "", seatKey: true, adminVotingOverride: false },
+        { name: "Test A." },
+      ],
+    })
   })
 
   it("returns an abbreviated read-only roster for a closed event", async () => {
